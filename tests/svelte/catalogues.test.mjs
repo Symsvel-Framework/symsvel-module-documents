@@ -25,3 +25,11 @@ test('common components remain identical in every scope', () => {
     assert.equal(source('bo'), source('front'));
   }
 });
+
+test('viewer reactive variable names do not shadow Svelte runes', () => {
+  for (const scope of ['bo', 'app', 'front']) {
+    const source = readFileSync(new URL('../../' + scope + '/src/lib/modules/documents/DocumentViewer.svelte', import.meta.url), 'utf8');
+    assert.doesNotMatch(source, /\b(?:let|const|var)\s+(?:state|derived|effect|props|bindable|inspect|host)\b/);
+    assert.match(source, /\blet previewState = \$state<PreviewState>/);
+  }
+});

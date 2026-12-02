@@ -20,7 +20,7 @@
   } = $props();
 
   type PreviewState = 'previewLoading' | 'previewFailed' | 'previewUnavailable' | 'previewTooLarge' | 'ready';
-  let state = $state<PreviewState>('previewLoading');
+  let previewState = $state<PreviewState>('previewLoading');
   let url = $state<string | null>(null);
   let kind = $state<PreviewKind | null>(null);
   let downloading = $state(false);
@@ -39,29 +39,30 @@
     url = null;
     kind = supported;
     if (!supported) {
-      state = 'previewUnavailable';
+      previewState = 'previewUnavailable';
     } else if (!Number.isSafeInteger(limit) || limit < 1 || !Number.isSafeInteger(current.size) || current.size < 0 || current.size > limit) {
-      state = 'previewTooLarge';
+      previewState = 'previewTooLarge';
     } else if (current.visibility === 'public') {
-      url = safePublicUrl(direct);
-      state = url ? 'ready' : 'previewUnavailable';
+      const resolvedUrl = safePublicUrl(direct);
+      url = resolvedUrl;
+      previewState = resolvedUrl ? 'ready' : 'previewUnavailable';
     } else if (!loader) {
-      state = 'previewUnavailable';
+      previewState = 'previewUnavailable';
     } else {
-      state = 'previewLoading';
+      previewState = 'previewLoading';
       void (async () => {
         try {
           const blob = await loader(current, controller.signal);
           if (controller.signal.aborted) return;
           if (blob.size !== current.size || blob.size > limit || blob.type !== current.mimeType) {
-            state = 'previewFailed';
+            previewState = 'previewFailed';
             return;
           }
           objectUrl = URL.createObjectURL(blob);
           url = objectUrl;
-          state = 'ready';
+          previewState = 'ready';
         } catch {
-          if (!controller.signal.aborted) state = 'previewFailed';
+          if (!controller.signal.aborted) previewState = 'previewFailed';
         }
       })();
     }
@@ -86,16 +87,16 @@
   }
 </script>
 
-<section aria-label={t('previewTitle')} aria-busy={state === 'previewLoading'}>
+<section aria-label={t('previewTitle')} aria-busy={previewState === 'previewLoading'}>
   <p>{item.originalName}</p>
-  {#if state === 'ready' && url}
+  {#if previewState === 'ready' && url}
     {#if kind === 'image'}
-      <img src={url} alt={item.originalName} referrerpolicy="no-referrer" onerror={() => { state = 'previewFailed'; }} />
+      <img src={url} alt={item.originalName} referrerpolicy="no-referrer" onerror={() => { previewState = 'previewFailed'; }} />
     {:else if kind === 'pdf'}
       <iframe src={url} title={t('previewTitle')} sandbox="" referrerpolicy="no-referrer"></iframe>
     {/if}
   {:else}
-    <p role={state === 'previewFailed' ? 'alert' : 'status'}>{t(state === 'ready' ? 'previewFailed' : state)}</p>
+    <p role={previewState === 'previewFailed' ? 'alert' : 'status'}>{t(previewState === 'ready' ? 'previewFailed' : previewState)}</p>
   {/if}
   {#if onDownload}
     <button type="button" disabled={downloading} onclick={download}>
