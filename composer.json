@@ -6,7 +6,8 @@
     "require": {
         "php": ">=8.4",
         "symfony/framework-bundle": "^8.1",
-        "doctrine/dbal": "^4.0"
+        "doctrine/dbal": "^4.0",
+        "ext-fileinfo": "*"
     },
     "autoload": {
         "psr-4": {
