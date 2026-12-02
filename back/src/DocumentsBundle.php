@@ -33,8 +33,15 @@ final class DocumentsBundle extends AbstractBundle
         $builder->register(LocalStorageOperator::class)->setAutowired(true)
             ->setArgument('$root', '%env(STORAGE_ROOT)%');
         $builder->setAlias(StorageOperatorInterface::class, LocalStorageOperator::class);
+        // Empty or absent public URL selects the configured backend origin.
+        foreach (['STORAGE_PUBLIC_URL', 'SYMSVEL_BACK_ORIGIN'] as $name) {
+            if (!$builder->hasParameter('env('.$name.')')) {
+                $builder->setParameter('env('.$name.')', '');
+            }
+        }
         $builder->register(StorageUrlResolver::class)->setAutowired(true)
-            ->setArgument('$publicBaseUrl', '%env(STORAGE_PUBLIC_URL)%');
+            ->setArgument('$publicBaseUrl', '%env(STORAGE_PUBLIC_URL)%')
+            ->setArgument('$backendOrigin', '%env(SYMSVEL_BACK_ORIGIN)%');
         $builder->register(UploadPreparer::class);
         $builder->register(DocumentService::class)->setAutowired(true);
         $builder->register(DocumentResponseFactory::class)->setAutowired(true);

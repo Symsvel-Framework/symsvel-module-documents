@@ -22,6 +22,12 @@ Public document contracts, OpenAPI, Svelte components and developer guides expos
 
 Scope includes uploads, storing generated content, metadata persistence, reading and retrieval, and reusable Svelte tools. Consuming modules declare their relative paths and file constraints. Resolved paths are independent of client-provided filenames; persist a relative key, not an absolute URL. Validation, database/filesystem consistency, deletion, permissions and streaming must be qualified before delivery. S3, dual saving and fallback are deferred.
 
+## URL publique facultative / Optional public URL (2026-12-02)
+
+FR : décision validée : le Setup propose une URL publique facultative, sans sous-domaine imposé. Si renseignée, elle est la base HTTP(S) pointant directement vers le dossier public du volume (un préfixe de chemin est permis). Si vide ou absente, la résolution utilise l'origine Back déjà configurée par le Setup et un alias HTTP dédié. Convention technique retenue pour cet alias : /media/ pointe exclusivement vers storage/public/. Aucun changement de clé physique, aucune migration de document, aucun accès PHP/API pour servir les médias publics, aucun lien vers la racine du volume. La configuration HTTP effective, en local et production, reste un prérequis de qualification ; le résolveur ne crée pas l'alias. Aucun calcul à partir du Host d'une requête.
+
+EN: agreed decision: Setup offers an optional public URL without requiring any particular subdomain. When supplied, it is the HTTP(S) base pointing directly at the volume's public directory (a path prefix is allowed). When blank or absent, resolution uses the existing Setup-configured Back origin and a dedicated HTTP alias. Implementation convention for that alias: /media/ maps exclusively to storage/public/. No change to physical keys, document migration, PHP/API media serving or links to the storage root. Actual local and production HTTP configuration remains a qualification prerequisite; the resolver does not create the alias. Never derive the origin from a request Host.
+
 ## Integration gates / Conditions d'intégration
 
 - Documents: commits on dev; all other impacted repositories: isolated branches and draft PRs only, one open PR per repository. Do not merge integration changes while Maintenance and Mails crash tests are in progress. / Documents : commits sur dev ; autres dépôts concernés : branches isolées et PR draft uniquement, une PR ouverte par dépôt. Aucun merge d'intégration pendant les CT Maintenance et Mails.
