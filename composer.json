@@ -5,7 +5,8 @@
     "license": "MIT",
     "require": {
         "php": ">=8.4",
-        "symfony/framework-bundle": "^8.1"
+        "symfony/framework-bundle": "^8.1",
+        "doctrine/dbal": "^4.0"
     },
     "autoload": {
         "psr-4": {
@@ -18,7 +19,8 @@
         }
     },
     "require-dev": {
-        "phpunit/phpunit": "^13.4"
+        "phpunit/phpunit": "^13.4",
+        "doctrine/migrations": "^3.9"
     },
     "scripts": {
         "test": "phpunit -c back/phpunit.xml.dist",
@@ -31,7 +33,8 @@
             "manifest": "module.json"
         },
         "branch-alias": {
-            "dev-main": "1.0.x-dev"
+            "dev-main": "1.0.x-dev",
+            "dev-dev": "1.0.x-dev"
         }
     }
 }

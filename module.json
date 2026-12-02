@@ -2,7 +2,9 @@
     "schema": 1,
     "name": "Documents",
     "dependencies": {},
-    "tables": [],
+    "tables": [
+        "symsvel_documents"
+    ],
     "components": {
         "back": "back",
         "bo": "bo",

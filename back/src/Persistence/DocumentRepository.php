@@ -1,0 +1,90 @@
+<?php
+
+declare(strict_types=1);
+
+namespace SymSvel\Module\Documents\Persistence;
+
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\ParameterType;
+use Doctrine\DBAL\Types\Types;
+use SymSvel\Module\Documents\Document;
+use SymSvel\Module\Documents\DocumentVisibility;
+
+/** @internal Metadata persistence only; no authorization or filesystem mutation. */
+final class DocumentRepository
+{
+    private const TABLE = 'symsvel_documents';
+
+    public function __construct(private readonly Connection $connection)
+    {
+    }
+
+    public function insert(Document $document): void
+    {
+        $this->connection->insert(self::TABLE, [
+            'id' => $document->id,
+            'original_name' => $document->originalName,
+            'storage_key' => $document->storageKey,
+            'storage_identity' => $document->storageIdentity(),
+            'mime_type' => $document->mimeType,
+            'size' => $document->size,
+            'sha256' => $document->sha256,
+            'visibility' => $document->visibility->value,
+            'created_at' => $document->createdAt,
+        ], [
+            'size' => Types::BIGINT,
+            'created_at' => Types::DATETIME_IMMUTABLE,
+        ]);
+    }
+
+    public function find(string $id): ?Document
+    {
+        if (1 !== preg_match('/\A[0-9a-f]{32}\z/D', $id)) {
+            throw new \InvalidArgumentException('documents.metadata.invalid');
+        }
+
+        $row = $this->connection->fetchAssociative(
+            'SELECT * FROM '.self::TABLE.' WHERE id = ?',
+            [$id],
+            [ParameterType::STRING],
+        );
+        if (false === $row) {
+            return null;
+        }
+
+        try {
+            $size = filter_var($row['size'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+            $date = \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', (string) $row['created_at'], new \DateTimeZone('UTC'));
+            if (false === $size || false === $date || $date->format('Y-m-d H:i:s') !== $row['created_at']) {
+                throw new \UnexpectedValueException('documents.metadata.corrupt');
+            }
+            $document = new Document(
+                (string) $row['id'],
+                (string) $row['original_name'],
+                (string) $row['storage_key'],
+                (string) $row['mime_type'],
+                $size,
+                (string) $row['sha256'],
+                DocumentVisibility::from((string) $row['visibility']),
+                $date,
+            );
+            if (!hash_equals($document->storageIdentity(), (string) $row['storage_identity'])) {
+                throw new \UnexpectedValueException('documents.metadata.corrupt');
+            }
+
+            return $document;
+        } catch (\InvalidArgumentException | \ValueError $exception) {
+            throw new \UnexpectedValueException('documents.metadata.corrupt', 0, $exception);
+        }
+    }
+
+    // Only the future lifecycle service may coordinate deletion with storage.
+    public function delete(string $id): bool
+    {
+        if (1 !== preg_match('/\A[0-9a-f]{32}\z/D', $id)) {
+            throw new \InvalidArgumentException('documents.metadata.invalid');
+        }
+
+        return 1 === $this->connection->delete(self::TABLE, ['id' => $id]);
+    }
+}
