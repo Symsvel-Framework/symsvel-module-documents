@@ -17,6 +17,9 @@ use SymSvel\Module\Documents\DocumentDeletionException;
 use SymSvel\Module\Documents\DocumentService;
 use SymSvel\Module\Documents\DocumentVisibility;
 use SymSvel\Module\Documents\Persistence\DocumentRepository;
+use SymSvel\Module\Documents\Recovery\DocumentRecovery;
+use SymSvel\Module\Documents\Recovery\RecoveryStatus;
+use SymSvel\Module\Documents\Document;
 use SymSvel\Module\Documents\Storage\LocalStorageOperator;
 use SymSvel\Module\Documents\Storage\StorageOperatorInterface;
 use SymSvel\Module\Documents\Storage\StorageSpace;
@@ -245,6 +248,123 @@ final class DocumentServiceTest extends TestCase
 
         $this->expectException(DocumentDeletionException::class);
         $this->service()->delete($document->id);
+    }
+
+    public function testRecoveryInspectsAndPromotesOnlyMatchingPendingBytes(): void
+    {
+        $recovery = new DocumentRecovery($this->repository, $this->storage);
+        $document = $this->pendingDocument('a');
+        $other = $this->pendingDocument('b');
+        $this->repository->reserve($document);
+        $this->repository->reserve($other);
+        self::assertSame([$document->id], $recovery->pendingIds(1));
+        self::assertSame([$other->id], $recovery->pendingIds(10, $document->id));
+        self::assertSame(RecoveryStatus::NOT_VISIBLE, $recovery->inspectCreation($document->id));
+
+        $source = $this->source();
+        try {
+            $this->storage->write(StorageSpace::PRIVATE, $document->storageKey, $source);
+        } finally {
+            fclose($source);
+        }
+        self::assertSame(RecoveryStatus::VERIFIED, $recovery->inspectCreation($document->id));
+        self::assertNull($this->service()->find($document->id));
+        $recovery->recoverCreation($document->id);
+        self::assertEquals($document, $this->service()->find($document->id));
+        self::assertSame(RecoveryStatus::NOT_FOUND, $recovery->inspectCreation($document->id));
+        $recovery->discardConfirmedMissingCreation($other->id);
+        self::assertSame([], $recovery->pendingIds());
+    }
+
+    public function testRecoveryNeverPromotesOrDiscardsMismatchingBytes(): void
+    {
+        $recovery = new DocumentRecovery($this->repository, $this->storage);
+        $document = $this->pendingDocument('a');
+        $this->repository->reserve($document);
+        $source = $this->source();
+        try {
+            $this->storage->write(StorageSpace::PRIVATE, $document->storageKey, $source);
+        } finally {
+            fclose($source);
+        }
+        file_put_contents($this->root.'/private/'.$document->storageKey, 'Different text.');
+        self::assertSame(RecoveryStatus::MISMATCH, $recovery->inspectCreation($document->id));
+        foreach (['recoverCreation', 'discardConfirmedMissingCreation'] as $method) {
+            try {
+                $recovery->$method($document->id);
+                self::fail('Expected recovery conflict.');
+            } catch (\RuntimeException $exception) {
+                self::assertSame('documents.lifecycle.recovery_conflict', $exception->getMessage());
+            }
+        }
+        self::assertNotNull($this->repository->findPending($document->id));
+        self::assertTrue($this->storage->exists(StorageSpace::PRIVATE, $document->storageKey));
+    }
+
+    public function testDeletionRecoveryResumesAndExplicitlyAcknowledgesMissingFile(): void
+    {
+        $recovery = new DocumentRecovery($this->repository, $this->storage);
+        $source = $this->source();
+        try {
+            $document = $this->service()->store($source, 'notes.txt', DocumentVisibility::PRIVATE, $this->policy());
+            rewind($source);
+            $other = $this->service()->store($source, 'notes.txt', DocumentVisibility::PRIVATE, $this->policy());
+        } finally {
+            fclose($source);
+        }
+        $this->repository->requestDeletion($document->id);
+        $this->repository->requestDeletion($other->id);
+        self::assertSame(RecoveryStatus::PRESENT, $recovery->inspectDeletion($document->id));
+        self::assertCount(2, $recovery->deletionIds());
+        try {
+            $recovery->acknowledgeConfirmedMissingDeletion($document->id);
+            self::fail('Expected recovery conflict.');
+        } catch (\RuntimeException $exception) {
+            self::assertSame('documents.lifecycle.recovery_conflict', $exception->getMessage());
+        }
+        $recovery->resumeDeletion($document->id);
+        self::assertFalse($this->storage->exists(StorageSpace::PRIVATE, $document->storageKey));
+        self::assertSame(RecoveryStatus::NOT_FOUND, $recovery->inspectDeletion($document->id));
+
+        $this->storage->delete(StorageSpace::PRIVATE, $other->storageKey);
+        self::assertSame(RecoveryStatus::NOT_VISIBLE, $recovery->inspectDeletion($other->id));
+        try {
+            $recovery->resumeDeletion($other->id);
+            self::fail('Expected incomplete deletion.');
+        } catch (\RuntimeException $exception) {
+            self::assertSame('documents.lifecycle.deletion_incomplete', $exception->getMessage());
+        }
+        self::assertSame([$other->id], $recovery->deletionIds());
+        $recovery->acknowledgeConfirmedMissingDeletion($other->id);
+        self::assertSame([], $recovery->deletionIds());
+    }
+
+    public function testRecoveryRefusesDeletionWhenLiveMetadataConflicts(): void
+    {
+        $recovery = new DocumentRecovery($this->repository, $this->storage);
+        $source = $this->source();
+        try {
+            $document = $this->service()->store($source, 'notes.txt', DocumentVisibility::PRIVATE, $this->policy());
+        } finally {
+            fclose($source);
+        }
+        $this->repository->requestDeletion($document->id);
+        // Simulate conflicting restored metadata, never reuse IDs in production.
+        $this->repository->insert($document);
+        try {
+            $recovery->resumeDeletion($document->id);
+            self::fail('Expected recovery conflict.');
+        } catch (\RuntimeException $exception) {
+            self::assertSame('documents.lifecycle.recovery_conflict', $exception->getMessage());
+        }
+        self::assertTrue($this->storage->exists(StorageSpace::PRIVATE, $document->storageKey));
+        self::assertNotNull($this->repository->findDeletion($document->id));
+        self::assertEquals($document, $this->service()->find($document->id));
+    }
+
+    private function pendingDocument(string $char): Document
+    {
+        return new Document(str_repeat($char, 32), 'notes.txt', str_repeat($char, 32).'.txt', 'text/plain', strlen('Example text.'), hash('sha256', 'Example text.'), DocumentVisibility::PRIVATE, new \DateTimeImmutable('2026-12-02T12:00:00Z'));
     }
 
     private function service(?StorageOperatorInterface $storage = null): DocumentService

@@ -9,6 +9,7 @@ use Doctrine\DBAL\ParameterType;
 use Doctrine\DBAL\Types\Types;
 use SymSvel\Module\Documents\Document;
 use SymSvel\Module\Documents\DocumentVisibility;
+use SymSvel\Module\Documents\Recovery\DeletionIntent;
 
 /** @internal Metadata persistence only; no authorization or filesystem mutation. */
 final class DocumentRepository
@@ -67,13 +68,23 @@ final class DocumentRepository
 
     public function find(string $id): ?Document
     {
+        return $this->findByState($id, 'ready');
+    }
+
+    public function findPending(string $id): ?Document
+    {
+        return $this->findByState($id, 'pending');
+    }
+
+    private function findByState(string $id, string $state): ?Document
+    {
         if (1 !== preg_match('/\A[0-9a-f]{32}\z/D', $id)) {
             throw new \InvalidArgumentException('documents.metadata.invalid');
         }
 
         $row = $this->connection->fetchAssociative(
             'SELECT * FROM '.self::TABLE.' WHERE id = ? AND state = ?',
-            [$id, 'ready'],
+            [$id, $state],
             [ParameterType::STRING, ParameterType::STRING],
         );
         if (false === $row) {
@@ -140,12 +151,91 @@ final class DocumentRepository
         });
     }
 
+    /** @return list<string> */
+    public function pendingIds(int $limit = 100, ?string $after = null): array
+    {
+        return $this->recoveryIds(self::TABLE, $limit, $after, true);
+    }
+
+    /** @return list<string> */
+    public function deletionIds(int $limit = 100, ?string $after = null): array
+    {
+        return $this->recoveryIds(self::DELETIONS, $limit, $after, false);
+    }
+
+    /** @return list<string> */
+    private function recoveryIds(string $table, int $limit, ?string $after, bool $pending): array
+    {
+        if ($limit < 1 || $limit > 1000 || (null !== $after && 1 !== preg_match('/\A[0-9a-f]{32}\z/D', $after))) {
+            throw new \InvalidArgumentException('documents.lifecycle.invalid_recovery_query');
+        }
+        $query = $this->connection->createQueryBuilder()->select('id')->from($table)->orderBy('id', 'ASC')->setMaxResults($limit);
+        if ($pending) {
+            $query->andWhere('state = :state')->setParameter('state', 'pending');
+        }
+        if (null !== $after) {
+            $query->andWhere('id > :after')->setParameter('after', $after);
+        }
+
+        return $query->executeQuery()->fetchFirstColumn();
+    }
+
+    public function findDeletion(string $id): ?DeletionIntent
+    {
+        if (1 !== preg_match('/\A[0-9a-f]{32}\z/D', $id)) {
+            throw new \InvalidArgumentException('documents.metadata.invalid');
+        }
+        $row = $this->connection->fetchAssociative('SELECT * FROM '.self::DELETIONS.' WHERE id = ?', [$id]);
+        if (false === $row) {
+            return null;
+        }
+        try {
+            return new DeletionIntent(
+                (string) $row['id'],
+                (string) $row['storage_key'],
+                DocumentVisibility::from((string) $row['visibility']),
+                (string) $row['storage_identity'],
+            );
+        } catch (\InvalidArgumentException | \ValueError $exception) {
+            throw new \UnexpectedValueException('documents.metadata.corrupt', 0, $exception);
+        }
+    }
+
+    public function assertNoLiveDeletionTarget(DeletionIntent $intent): void
+    {
+        if (false !== $this->connection->fetchOne(
+            'SELECT id FROM '.self::TABLE.' WHERE id = ? OR storage_identity = ?',
+            [$intent->id, $intent->storageIdentity],
+        )) {
+            throw new \RuntimeException('documents.lifecycle.recovery_conflict');
+        }
+    }
+
+    public function discardPending(Document $document): void
+    {
+        $this->assertIndependentWrite();
+        if (1 !== $this->connection->delete(self::TABLE, [
+            'id' => $document->id,
+            'storage_identity' => $document->storageIdentity(),
+            'state' => 'pending',
+        ])) {
+            throw new \RuntimeException('documents.lifecycle.incomplete');
+        }
+    }
+
     public function completeDeletion(Document $document): void
+    {
+        $this->completeDeletionIntent(new DeletionIntent(
+            $document->id, $document->storageKey, $document->visibility, $document->storageIdentity(),
+        ));
+    }
+
+    public function completeDeletionIntent(DeletionIntent $intent): void
     {
         $this->assertIndependentWrite();
         if (1 !== $this->connection->delete(self::DELETIONS, [
-            'id' => $document->id,
-            'storage_identity' => $document->storageIdentity(),
+            'id' => $intent->id,
+            'storage_identity' => $intent->storageIdentity,
         ])) {
             throw new \RuntimeException('documents.lifecycle.deletion_incomplete');
         }
