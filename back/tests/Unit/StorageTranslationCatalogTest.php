@@ -14,10 +14,12 @@ final class StorageTranslationCatalogTest extends TestCase
         $keys = [];
         $iterator = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($source, \FilesystemIterator::SKIP_DOTS));
         foreach ($iterator as $path) {
-            if ('php' !== $path->getExtension()) {
+            if (!$path->isFile() || 'php' !== $path->getExtension()) {
                 continue;
             }
-            preg_match_all("/'((?:documents\.(?:storage|metadata|upload)\.)[a-z_]+)'/", file_get_contents($path), $matches);
+            $content = file_get_contents($path->getPathname());
+            self::assertNotFalse($content);
+            preg_match_all("/'((?:documents\.(?:storage|metadata|upload)\.)[a-z_]+)'/", $content, $matches);
             $keys = array_merge($keys, $matches[1]);
         }
         $keys = array_values(array_unique($keys));
