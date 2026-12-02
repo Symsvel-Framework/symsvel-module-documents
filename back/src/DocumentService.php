@@ -98,6 +98,65 @@ final class DocumentService
         return $this->urls->publicUrl($document->storageKey);
     }
 
+    /**
+     * Copy within the original visibility, revalidating the target policy.
+     * The caller must authorize access to the source and creation at the target.
+     *
+     * @param array<string, int|string> $variables
+     */
+    public function copy(
+        string $id,
+        UploadPolicy $policy,
+        string $folder = '',
+        array $variables = [],
+    ): Document {
+        $this->repository->assertIndependentWrite();
+        $folder = $this->paths->resolve($folder, $variables);
+        $source = $this->requireDocument($id);
+        $stream = $this->storage->openRead(StorageSpace::forDocument($source->visibility), $source->storageKey);
+        try {
+            $prepared = $this->preparer->prepareStream($stream, $source->originalName, $policy);
+        } finally {
+            fclose($stream);
+        }
+
+        try {
+            if ($prepared->size !== $source->size || $prepared->mimeType !== $source->mimeType
+                || !hash_equals($source->sha256, $prepared->sha256)) {
+                throw new \RuntimeException('documents.lifecycle.integrity');
+            }
+
+            return $this->create($prepared, $source->visibility, $folder);
+        } finally {
+            $prepared->close();
+        }
+    }
+
+    /**
+     * Caller must authorize deletion, enforce retention and detach business
+     * relationships before calling. No cascade or reference discovery here.
+     */
+    public function delete(string $id): bool
+    {
+        $this->repository->assertIndependentWrite();
+        try {
+            $document = $this->repository->requestDeletion($id);
+            if (null === $document) {
+                return false;
+            }
+
+            // Do not discard the intent on an ambiguous or missing disk result.
+            if (!$this->storage->delete(StorageSpace::forDocument($document->visibility), $document->storageKey)) {
+                throw new \RuntimeException('documents.lifecycle.deletion_incomplete');
+            }
+            $this->repository->completeDeletion($document);
+
+            return true;
+        } catch (\Throwable $exception) {
+            throw new DocumentDeletionException($id, $exception);
+        }
+    }
+
     private function requireDocument(string $id): Document
     {
         return $this->find($id) ?? throw new \RuntimeException('documents.lifecycle.not_found');

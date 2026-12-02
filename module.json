@@ -3,7 +3,8 @@
     "name": "Documents",
     "dependencies": {},
     "tables": [
-        "symsvel_documents"
+        "symsvel_documents",
+        "symsvel_document_deletions"
     ],
     "components": {
         "back": "back",

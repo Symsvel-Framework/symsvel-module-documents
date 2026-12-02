@@ -8,10 +8,12 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Schema\Schema;
 use DoctrineMigrations\Version20261202120000;
+use DoctrineMigrations\Version20261202140000;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 use SymSvel\Module\Documents\DocumentCreationException;
+use SymSvel\Module\Documents\DocumentDeletionException;
 use SymSvel\Module\Documents\DocumentService;
 use SymSvel\Module\Documents\DocumentVisibility;
 use SymSvel\Module\Documents\Persistence\DocumentRepository;
@@ -32,9 +34,11 @@ final class DocumentServiceTest extends TestCase
     protected function setUp(): void
     {
         require_once dirname(__DIR__, 3).'/Migration/Version20261202120000.php';
+        require_once dirname(__DIR__, 3).'/Migration/Version20261202140000.php';
         $this->connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
         $schema = new Schema();
         (new Version20261202120000($this->connection, new NullLogger()))->up($schema);
+        (new Version20261202140000($this->connection, new NullLogger()))->up($schema);
         foreach ($schema->toSql($this->connection->getDatabasePlatform()) as $sql) {
             $this->connection->executeStatement($sql);
         }
@@ -145,6 +149,102 @@ final class DocumentServiceTest extends TestCase
         } finally {
             fclose($source);
         }
+    }
+
+    public function testCopyPreservesVisibilityAndBytesAndUsesIndependentKey(): void
+    {
+        $source = $this->source();
+        try {
+            $original = $this->service()->store($source, 'notes.txt', DocumentVisibility::PRIVATE, $this->policy());
+        } finally {
+            fclose($source);
+        }
+        $copy = $this->service()->copy($original->id, $this->policy(), 'archive/{year}', ['year' => 2026]);
+        self::assertNotSame($original->id, $copy->id);
+        self::assertSame($original->sha256, $copy->sha256);
+        self::assertSame($original->size, $copy->size);
+        self::assertSame($original->visibility, $copy->visibility);
+        self::assertSame('archive/2026/'.$copy->id.'.txt', $copy->storageKey);
+        self::assertTrue($this->storage->exists(StorageSpace::PRIVATE, $original->storageKey));
+        self::assertTrue($this->storage->exists(StorageSpace::PRIVATE, $copy->storageKey));
+    }
+
+    public function testCopyRejectsCorruptSourceBeforeReservation(): void
+    {
+        $source = $this->source();
+        try {
+            $original = $this->service()->store($source, 'notes.txt', DocumentVisibility::PRIVATE, $this->policy());
+        } finally {
+            fclose($source);
+        }
+        file_put_contents($this->root.'/private/'.$original->storageKey, 'Different text.');
+        try {
+            $this->service()->copy($original->id, $this->policy());
+            self::fail('Expected integrity failure.');
+        } catch (\RuntimeException $exception) {
+            self::assertSame('documents.lifecycle.integrity', $exception->getMessage());
+            self::assertSame(1, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM symsvel_documents'));
+        }
+    }
+
+    public function testDeletionRemovesFileMetadataAndIntent(): void
+    {
+        $source = $this->source();
+        try {
+            $document = $this->service()->store($source, 'notes.txt', DocumentVisibility::PRIVATE, $this->policy());
+        } finally {
+            fclose($source);
+        }
+        self::assertTrue($this->service()->delete($document->id));
+        self::assertNull($this->service()->find($document->id));
+        self::assertFalse($this->storage->exists(StorageSpace::PRIVATE, $document->storageKey));
+        self::assertSame(0, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM symsvel_document_deletions'));
+        self::assertFalse($this->service()->delete($document->id));
+    }
+
+    public function testForeignKeyRestrictionProtectsFileBeforeDeletion(): void
+    {
+        $this->connection->executeStatement('PRAGMA foreign_keys = ON');
+        $this->connection->executeStatement('CREATE TABLE example_relation (document_id VARCHAR(32) NOT NULL REFERENCES symsvel_documents(id) ON DELETE RESTRICT)');
+        $source = $this->source();
+        try {
+            $document = $this->service()->store($source, 'notes.txt', DocumentVisibility::PRIVATE, $this->policy());
+        } finally {
+            fclose($source);
+        }
+        $this->connection->insert('example_relation', ['document_id' => $document->id]);
+
+        try {
+            $this->service()->delete($document->id);
+            self::fail('Expected foreign key rejection.');
+        } catch (DocumentDeletionException $exception) {
+            self::assertInstanceOf(\Doctrine\DBAL\Exception\ForeignKeyConstraintViolationException::class, $exception->getPrevious());
+            self::assertEquals($document, $this->service()->find($document->id));
+            self::assertTrue($this->storage->exists(StorageSpace::PRIVATE, $document->storageKey));
+            self::assertSame(0, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM symsvel_document_deletions'));
+        }
+    }
+
+    public function testMissingFileKeepsDeletionIntentForReconciliation(): void
+    {
+        $source = $this->source();
+        try {
+            $document = $this->service()->store($source, 'notes.txt', DocumentVisibility::PRIVATE, $this->policy());
+        } finally {
+            fclose($source);
+        }
+        self::assertTrue($this->storage->delete(StorageSpace::PRIVATE, $document->storageKey));
+        try {
+            $this->service()->delete($document->id);
+            self::fail('Expected incomplete deletion.');
+        } catch (DocumentDeletionException $exception) {
+            self::assertSame($document->id, $exception->documentId);
+            self::assertNull($this->service()->find($document->id));
+            self::assertSame($document->storageKey, $this->connection->fetchOne('SELECT storage_key FROM symsvel_document_deletions WHERE id = ?', [$document->id]));
+        }
+
+        $this->expectException(DocumentDeletionException::class);
+        $this->service()->delete($document->id);
     }
 
     private function service(?StorageOperatorInterface $storage = null): DocumentService

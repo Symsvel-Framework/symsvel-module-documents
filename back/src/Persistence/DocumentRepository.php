@@ -14,6 +14,7 @@ use SymSvel\Module\Documents\DocumentVisibility;
 final class DocumentRepository
 {
     private const TABLE = 'symsvel_documents';
+    private const DELETIONS = 'symsvel_document_deletions';
 
     public function __construct(private readonly Connection $connection)
     {
@@ -105,13 +106,48 @@ final class DocumentRepository
         }
     }
 
-    // Only the future lifecycle service may coordinate deletion with storage.
-    public function delete(string $id): bool
+    /**
+     * Remove ready metadata and record durable deletion intent in one DB
+     * transaction. Foreign-key restrictions must succeed before disk mutation.
+     */
+    public function requestDeletion(string $id): ?Document
     {
-        if (1 !== preg_match('/\A[0-9a-f]{32}\z/D', $id)) {
-            throw new \InvalidArgumentException('documents.metadata.invalid');
-        }
+        $this->assertIndependentWrite();
 
-        return 1 === $this->connection->delete(self::TABLE, ['id' => $id]);
+        return $this->connection->transactional(function () use ($id): ?Document {
+            $document = $this->find($id);
+            if (null === $document) {
+                if (false !== $this->connection->fetchOne('SELECT id FROM '.self::DELETIONS.' WHERE id = ?', [$id])) {
+                    throw new \RuntimeException('documents.lifecycle.deletion_incomplete');
+                }
+
+                return null;
+            }
+
+            $this->connection->insert(self::DELETIONS, [
+                'id' => $document->id,
+                'storage_key' => $document->storageKey,
+                'storage_identity' => $document->storageIdentity(),
+                'visibility' => $document->visibility->value,
+                'created_at' => new \DateTimeImmutable('now', new \DateTimeZone('UTC')),
+            ], ['created_at' => Types::DATETIME_IMMUTABLE]);
+
+            if (1 !== $this->connection->delete(self::TABLE, ['id' => $id, 'state' => 'ready'])) {
+                throw new \RuntimeException('documents.lifecycle.deletion_incomplete');
+            }
+
+            return $document;
+        });
+    }
+
+    public function completeDeletion(Document $document): void
+    {
+        $this->assertIndependentWrite();
+        if (1 !== $this->connection->delete(self::DELETIONS, [
+            'id' => $document->id,
+            'storage_identity' => $document->storageIdentity(),
+        ])) {
+            throw new \RuntimeException('documents.lifecycle.deletion_incomplete');
+        }
     }
 }

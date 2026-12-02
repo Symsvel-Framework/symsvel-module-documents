@@ -14,6 +14,7 @@ use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\DBAL\Schema\Schema;
 use DoctrineMigrations\Version20261202120000;
+use DoctrineMigrations\Version20261202140000;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -29,10 +30,12 @@ final class DocumentRepositoryTest extends TestCase
     protected function setUp(): void
     {
         require_once dirname(__DIR__, 3).'/Migration/Version20261202120000.php';
+        require_once dirname(__DIR__, 3).'/Migration/Version20261202140000.php';
         $this->connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
         $migration = new Version20261202120000($this->connection, new NullLogger());
         $schema = new Schema();
         $migration->up($schema);
+        (new Version20261202140000($this->connection, new NullLogger()))->up($schema);
         foreach ($schema->toSql($this->connection->getDatabasePlatform()) as $sql) {
             $this->connection->executeStatement($sql);
         }
@@ -50,9 +53,10 @@ final class DocumentRepositoryTest extends TestCase
         self::assertNull($this->repository->find($document->id));
         $this->repository->insert($document);
         self::assertEquals($document, $this->repository->find($document->id));
-        self::assertTrue($this->repository->delete($document->id));
+        self::assertEquals($document, $this->repository->requestDeletion($document->id));
         self::assertNull($this->repository->find($document->id));
-        self::assertFalse($this->repository->delete($document->id));
+        $this->repository->completeDeletion($document);
+        self::assertNull($this->repository->requestDeletion($document->id));
     }
 
     public function testStorageKeyUniqueWithinVisibility(): void
@@ -90,7 +94,12 @@ final class DocumentRepositoryTest extends TestCase
         $schema = new Schema();
         $migration->up($schema);
         self::assertTrue($schema->hasTable('symsvel_documents'));
+        $deletions = new Version20261202140000($this->connection, new NullLogger());
+        $deletions->up($schema);
+        self::assertTrue($schema->hasTable('symsvel_document_deletions'));
         self::assertNotEmpty($schema->toSql($platform));
+        $deletions->down($schema);
+        self::assertFalse($schema->hasTable('symsvel_document_deletions'));
         self::assertTrue($schema->getTable('symsvel_documents')->hasIndex('uniq_symsvel_documents_storage'));
         $migration->down($schema);
         self::assertFalse($schema->hasTable('symsvel_documents'));
