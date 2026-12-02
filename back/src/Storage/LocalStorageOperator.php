@@ -23,6 +23,9 @@ final class LocalStorageOperator implements StorageOperatorInterface
         }
 
         $root = rtrim($root, '/\\');
+        if ('' === $root || 1 === preg_match('/\A[A-Za-z]:\z/', $root)) {
+            throw new \InvalidArgumentException('documents.storage.invalid_root');
+        }
         $canonical = realpath($root);
         if (false === $canonical || dirname($canonical) === $canonical || is_link($root) || !is_dir($canonical)) {
             throw new \InvalidArgumentException('documents.storage.invalid_root');

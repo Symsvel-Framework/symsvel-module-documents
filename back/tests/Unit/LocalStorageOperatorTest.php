@@ -157,6 +157,13 @@ final class LocalStorageOperatorTest extends TestCase
         new LocalStorageOperator('.');
     }
 
+    public function testRejectsFilesystemRoot(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('documents.storage.invalid_root');
+        new LocalStorageOperator(DIRECTORY_SEPARATOR);
+    }
+
     private function removeTree(string $path): void
     {
         if (is_link($path) || !is_dir($path)) {
