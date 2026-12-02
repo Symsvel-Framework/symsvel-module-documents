@@ -21,6 +21,32 @@ final class DocumentRepository
 
     public function insert(Document $document): void
     {
+        $this->persist($document, 'ready');
+    }
+
+    public function assertIndependentWrite(): void
+    {
+        if (!$this->connection->isAutoCommit() || $this->connection->isTransactionActive()) {
+            throw new \RuntimeException('documents.lifecycle.active_transaction');
+        }
+    }
+
+    public function reserve(Document $document): void
+    {
+        $this->assertIndependentWrite();
+        $this->persist($document, 'pending');
+    }
+
+    public function markReady(string $id): void
+    {
+        $this->assertIndependentWrite();
+        if (1 !== $this->connection->update(self::TABLE, ['state' => 'ready'], ['id' => $id, 'state' => 'pending'])) {
+            throw new \RuntimeException('documents.lifecycle.incomplete');
+        }
+    }
+
+    private function persist(Document $document, string $state): void
+    {
         $this->connection->insert(self::TABLE, [
             'id' => $document->id,
             'original_name' => $document->originalName,
@@ -31,6 +57,7 @@ final class DocumentRepository
             'sha256' => $document->sha256,
             'visibility' => $document->visibility->value,
             'created_at' => $document->createdAt,
+            'state' => $state,
         ], [
             'size' => Types::BIGINT,
             'created_at' => Types::DATETIME_IMMUTABLE,
@@ -44,9 +71,9 @@ final class DocumentRepository
         }
 
         $row = $this->connection->fetchAssociative(
-            'SELECT * FROM '.self::TABLE.' WHERE id = ?',
-            [$id],
-            [ParameterType::STRING],
+            'SELECT * FROM '.self::TABLE.' WHERE id = ? AND state = ?',
+            [$id, 'ready'],
+            [ParameterType::STRING, ParameterType::STRING],
         );
         if (false === $row) {
             return null;

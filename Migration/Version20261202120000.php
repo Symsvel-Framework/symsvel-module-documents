@@ -21,6 +21,7 @@ final class Version20261202120000 extends AbstractMigration
         $table->addColumn('sha256', 'string', ['length' => 64]);
         $table->addColumn('visibility', 'string', ['length' => 7]);
         $table->addColumn('created_at', 'datetime_immutable');
+        $table->addColumn('state', 'string', ['length' => 16]);
         $table->setPrimaryKey(['id']);
         $table->addUniqueIndex(['storage_identity'], 'uniq_symsvel_documents_storage');
     }
