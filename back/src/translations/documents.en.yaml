@@ -1,0 +1,2 @@
+documents.storage.invalid_path: 'Invalid storage path.'
+documents.storage.invalid_variable: 'Invalid or missing storage path variable.'
