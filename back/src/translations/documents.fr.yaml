@@ -29,3 +29,5 @@ documents.lifecycle.integrity: 'Le contenu enregistré ne correspond pas au docu
 documents.lifecycle.deletion_incomplete: 'La suppression du document est incomplète et nécessite une réconciliation.'
 documents.lifecycle.invalid_recovery_query: 'Requête de réconciliation invalide.'
 documents.lifecycle.recovery_conflict: 'L’état du document ou du stockage empêche cette action de réconciliation.'
+documents.http.preview_not_supported: 'La prévisualisation est indisponible pour ce type de fichier.'
+documents.http.unexpected: 'Impossible de terminer l’opération documentaire.'

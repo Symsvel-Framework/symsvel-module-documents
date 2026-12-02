@@ -17,6 +17,7 @@ use SymSvel\Module\Documents\DocumentDeletionException;
 use SymSvel\Module\Documents\DocumentService;
 use SymSvel\Module\Documents\DocumentVisibility;
 use SymSvel\Module\Documents\Persistence\DocumentRepository;
+use SymSvel\Module\Documents\Http\DocumentResponseFactory;
 use SymSvel\Module\Documents\Recovery\DocumentRecovery;
 use SymSvel\Module\Documents\Recovery\RecoveryStatus;
 use SymSvel\Module\Documents\Document;
@@ -365,6 +366,82 @@ final class DocumentServiceTest extends TestCase
     private function pendingDocument(string $char): Document
     {
         return new Document(str_repeat($char, 32), 'notes.txt', str_repeat($char, 32).'.txt', 'text/plain', strlen('Example text.'), hash('sha256', 'Example text.'), DocumentVisibility::PRIVATE, new \DateTimeImmutable('2026-12-02T12:00:00Z'));
+    }
+
+    public function testPrivateDownloadStreamsWithSafeHeaders(): void
+    {
+        $source = $this->source();
+        try {
+            $document = $this->service()->store($source, 'Pièce justificative.txt', DocumentVisibility::PRIVATE, $this->policy());
+        } finally {
+            fclose($source);
+        }
+        $factory = new DocumentResponseFactory($this->service());
+        $response = $factory->privateDownload($document->id);
+        self::assertSame('application/octet-stream', $response->headers->get('Content-Type'));
+        self::assertSame((string) $document->size, $response->headers->get('Content-Length'));
+        self::assertStringContainsString('attachment;', $response->headers->get('Content-Disposition'));
+        self::assertStringContainsString('filename*=', $response->headers->get('Content-Disposition'));
+        self::assertTrue($response->headers->hasCacheControlDirective('no-store'));
+        self::assertSame('nosniff', $response->headers->get('X-Content-Type-Options'));
+        ob_start();
+        try {
+            $response->sendContent();
+            self::assertSame('Example text.', ob_get_contents());
+        } finally {
+            ob_end_clean();
+        }
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('documents.http.preview_not_supported');
+        $factory->privatePreview($document->id);
+    }
+
+    public function testPrivatePreviewOnlyForSupportedTypes(): void
+    {
+        $source = fopen('php://temp', 'w+b');
+        $bytes = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg==', true);
+        fwrite($source, $bytes);
+        rewind($source);
+        try {
+            $document = $this->service()->store($source, 'image.png', DocumentVisibility::PRIVATE, new UploadPolicy(1024, ['image/png' => 'png']));
+        } finally {
+            fclose($source);
+        }
+        $response = (new DocumentResponseFactory($this->service()))->privatePreview($document->id);
+        self::assertSame('image/png', $response->headers->get('Content-Type'));
+        self::assertStringContainsString('inline;', $response->headers->get('Content-Disposition'));
+        ob_start();
+        try {
+            $response->sendContent();
+            self::assertSame($bytes, ob_get_contents());
+        } finally {
+            ob_end_clean();
+        }
+    }
+
+    public function testPrivateResponseRejectsPublicDocumentAndMismatchedSize(): void
+    {
+        $source = $this->source();
+        try {
+            $public = $this->service()->store($source, 'notes.txt', DocumentVisibility::PUBLIC, $this->policy());
+            rewind($source);
+            $private = $this->service()->store($source, 'notes.txt', DocumentVisibility::PRIVATE, $this->policy());
+        } finally {
+            fclose($source);
+        }
+        $factory = new DocumentResponseFactory($this->service());
+        try {
+            $factory->privateDownload($public->id);
+            self::fail('Expected private visibility restriction.');
+        } catch (\RuntimeException $exception) {
+            self::assertSame('documents.lifecycle.not_found', $exception->getMessage());
+        }
+
+        file_put_contents($this->root.'/private/'.$private->storageKey, 'short');
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('documents.lifecycle.integrity');
+        $factory->privateDownload($private->id);
     }
 
     private function service(?StorageOperatorInterface $storage = null): DocumentService

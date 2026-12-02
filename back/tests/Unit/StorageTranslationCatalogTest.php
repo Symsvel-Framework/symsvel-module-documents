@@ -19,7 +19,7 @@ final class StorageTranslationCatalogTest extends TestCase
             }
             $content = file_get_contents($path->getPathname());
             self::assertNotFalse($content);
-            preg_match_all("/'((?:documents\.(?:storage|metadata|upload|lifecycle)\.)[a-z_]+)'/", $content, $matches);
+            preg_match_all("/'((?:documents\.(?:storage|metadata|upload|lifecycle|http)\.)[a-z_]+)'/", $content, $matches);
             $keys = array_merge($keys, $matches[1]);
         }
         $keys = array_values(array_unique($keys));
@@ -29,7 +29,7 @@ final class StorageTranslationCatalogTest extends TestCase
         foreach (['en', 'fr'] as $locale) {
             $catalogue = file_get_contents($source.'/translations/documents.'.$locale.'.yaml');
             self::assertNotFalse($catalogue);
-            preg_match_all("/^(documents\.(?:storage|metadata|upload|lifecycle)\.[a-z_]+): '[^'\r\n]+'$/m", $catalogue, $matches);
+            preg_match_all("/^(documents\.(?:storage|metadata|upload|lifecycle|http)\.[a-z_]+): '[^'\r\n]+'$/m", $catalogue, $matches);
             $translated = $matches[1];
             sort($translated);
             self::assertSame($keys, $translated, $locale);

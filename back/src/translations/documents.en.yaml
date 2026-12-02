@@ -29,3 +29,5 @@ documents.lifecycle.integrity: 'Stored content does not match the prepared docum
 documents.lifecycle.deletion_incomplete: 'Document deletion is incomplete and requires reconciliation.'
 documents.lifecycle.invalid_recovery_query: 'Invalid recovery query.'
 documents.lifecycle.recovery_conflict: 'The current document or storage state prevents this recovery action.'
+documents.http.preview_not_supported: 'Preview is not available for this file type.'
+documents.http.unexpected: 'The document operation could not be completed.'

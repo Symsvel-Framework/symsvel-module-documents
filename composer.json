@@ -7,7 +7,9 @@
         "php": ">=8.4",
         "symfony/framework-bundle": "^8.1",
         "doctrine/dbal": "^4.0",
-        "ext-fileinfo": "*"
+        "ext-fileinfo": "*",
+        "symfony/translation": "^8.1",
+        "symfony/yaml": "^8.1"
     },
     "autoload": {
         "psr-4": {
