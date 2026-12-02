@@ -9,7 +9,8 @@
     "components": {
         "back": "back",
         "bo": "bo",
-        "app": "app"
+        "app": "app",
+        "front": "front"
     },
     "documentation": {
         "dev": "docs/dev",

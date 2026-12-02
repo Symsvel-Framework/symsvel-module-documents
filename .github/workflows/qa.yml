@@ -10,3 +10,43 @@ jobs:
           php-version: '8.4'
       - run: composer install --no-interaction --prefer-dist
       - run: composer qa
+
+  svelte-integration:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        scope: [bo, app, front]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Symsvel-Framework/symsvel-${{ matrix.scope }}
+          ref: dev
+          path: assembled
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: assembled/package-lock.json
+      - run: node --test tests/svelte/catalogues.test.mjs
+      - name: Assemble module like Tooling
+        env:
+          SCOPE: ${{ matrix.scope }}
+        run: |
+          mkdir -p assembled/src/lib/modules/documents assembled/src/lib/translations/documents
+          cp "$SCOPE"/src/lib/modules/documents/* assembled/src/lib/modules/documents/
+          cp "$SCOPE"/src/lib/translations/*.ts assembled/src/lib/translations/documents/
+          cp tests/svelte/documents.svelte.spec.ts assembled/src/lib/modules/documents/
+      - run: npm ci --no-audit --no-fund
+        working-directory: assembled
+      - run: npm run check
+        working-directory: assembled
+      - run: npx playwright install --with-deps chromium
+        working-directory: assembled
+      - run: npm run test:unit -- --run src/lib/modules/documents/documents.svelte.spec.ts
+        working-directory: assembled
+      - run: npm run build
+        working-directory: assembled
+        env:
+          PUBLIC_API_URL: https://api.example.test
