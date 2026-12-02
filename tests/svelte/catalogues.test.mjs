@@ -19,7 +19,7 @@ test('all owned dictionaries are strict JSON with matching nonempty FR and EN ke
 });
 
 test('common components remain identical in every scope', () => {
-  for (const file of ['types.ts', 'index.ts', 'DocumentUploader.svelte', 'DocumentList.svelte', 'DocumentSelector.svelte']) {
+  for (const file of ['types.ts', 'index.ts', 'DocumentUploader.svelte', 'DocumentList.svelte', 'DocumentSelector.svelte', 'DocumentViewer.svelte', 'preview.ts']) {
     const source = (scope) => readFileSync(new URL('../../' + scope + '/src/lib/modules/documents/' + file, import.meta.url), 'utf8');
     assert.equal(source('bo'), source('app'));
     assert.equal(source('bo'), source('front'));

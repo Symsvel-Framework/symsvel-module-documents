@@ -13,5 +13,12 @@ export default {
   "public": "Public",
   "private": "Privé",
   "size": "Taille",
-  "documents": "Documents"
+  "documents": "Documents",
+  "previewLoading": "Chargement de la prévisualisation…",
+  "previewFailed": "Impossible de charger la prévisualisation.",
+  "previewUnavailable": "La prévisualisation est indisponible pour ce fichier.",
+  "previewTooLarge": "Le fichier est trop volumineux pour être prévisualisé.",
+  "previewTitle": "Prévisualisation du document",
+  "downloadFailed": "Impossible de télécharger le fichier.",
+  "downloading": "Téléchargement…"
 } as const;

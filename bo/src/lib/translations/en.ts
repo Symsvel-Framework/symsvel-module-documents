@@ -13,5 +13,12 @@ export default {
   "public": "Public",
   "private": "Private",
   "size": "Size",
-  "documents": "Documents"
+  "documents": "Documents",
+  "previewLoading": "Loading preview…",
+  "previewFailed": "The preview could not be loaded.",
+  "previewUnavailable": "Preview is not available for this file.",
+  "previewTooLarge": "The file is too large to preview.",
+  "previewTitle": "Document preview",
+  "downloadFailed": "The file could not be downloaded.",
+  "downloading": "Downloading…"
 } as const;

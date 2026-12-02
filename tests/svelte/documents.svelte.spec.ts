@@ -1,7 +1,7 @@
 import { page } from 'vitest/browser';
 import { describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
-import { DocumentList, DocumentSelector, DocumentUploader, type DocumentItem } from './index';
+import { DocumentList, DocumentSelector, DocumentUploader, DocumentViewer, type DocumentItem } from './index';
 
 const item: DocumentItem = { id: 'opaque', originalName: 'notes.txt', mimeType: 'text/plain', size: 12, visibility: 'private' };
 
@@ -58,5 +58,81 @@ describe('Documents reusable components', () => {
     expect(onUpload).toHaveBeenCalledTimes(1);
     expect(onUpload.mock.calls[0][0].name).toBe('notes.txt');
     await expect.element(button).toBeDisabled();
+  });
+});
+
+describe('Document viewer', () => {
+  const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0));
+  const image: DocumentItem = { ...item, originalName: 'image.png', mimeType: 'image/png', size: png.byteLength };
+  const makeBlob = () => new Blob([png], { type: 'image/png' });
+
+  it('uses the authorized private loader, never a public URL, and revokes its object URL', async () => {
+    const loadPrivatePreview = vi.fn(async (_item: DocumentItem, _signal: AbortSignal) => makeBlob());
+    const revoke = vi.spyOn(URL, 'revokeObjectURL');
+    try {
+      const { unmount } = render(DocumentViewer, { document: image, publicUrl: 'https://example.test/never.png', maxPreviewBytes: 1024, loadPrivatePreview });
+      const img = page.getByRole('img', { name: image.originalName });
+      await expect.element(img).toBeVisible();
+      const src = document.querySelector('img')?.getAttribute('src');
+      expect(src).toMatch(/^blob:/);
+      expect(loadPrivatePreview).toHaveBeenCalledOnce();
+      unmount();
+      expect(revoke).toHaveBeenCalledWith(src);
+      expect(loadPrivatePreview.mock.calls[0][1].aborted).toBe(true);
+    } finally {
+      revoke.mockRestore();
+    }
+  });
+
+  it('uses direct HTTP for public images without calling a private loader', async () => {
+    const loadPrivatePreview = vi.fn(async () => makeBlob());
+    const url = 'https://example.test/public.png';
+    render(DocumentViewer, { document: { ...image, visibility: 'public' }, publicUrl: url, maxPreviewBytes: 1024, loadPrivatePreview });
+    expect(document.querySelector('img')?.getAttribute('src')).toBe(url);
+    expect(loadPrivatePreview).not.toHaveBeenCalled();
+  });
+
+  it('rejects unsafe types, oversized files and mismatched private blobs', async () => {
+    const loadPrivatePreview = vi.fn(async () => makeBlob());
+    const { unmount } = render(DocumentViewer, { document: { ...image, mimeType: 'image/svg+xml' }, maxPreviewBytes: 1024, loadPrivatePreview });
+    await expect.element(page.getByText('Preview is not available for this file.')).toBeVisible();
+    expect(loadPrivatePreview).not.toHaveBeenCalled();
+    unmount();
+    const next = render(DocumentViewer, { document: image, maxPreviewBytes: 1, loadPrivatePreview });
+    await expect.element(page.getByText('The file is too large to preview.')).toBeVisible();
+    next.unmount();
+    render(DocumentViewer, { document: image, maxPreviewBytes: 1024, loadPrivatePreview: async () => new Blob(['wrong'], { type: 'text/html' }) });
+    await expect.element(page.getByRole('alert')).toHaveTextContent('The preview could not be loaded.');
+  });
+
+  it('aborts in-flight private previews when unmounted', async () => {
+    let captured: AbortSignal | undefined;
+    let finish: ((blob: Blob) => void) | undefined;
+    const loadPrivatePreview = (_item: DocumentItem, signal: AbortSignal) => {
+      captured = signal;
+      return new Promise<Blob>((resolve) => { finish = resolve; });
+    };
+    const create = vi.spyOn(URL, 'createObjectURL');
+    try {
+      const { unmount } = render(DocumentViewer, { document: image, maxPreviewBytes: 1024, loadPrivatePreview });
+      await expect.element(page.getByText('Loading preview…')).toBeVisible();
+      unmount();
+      expect(captured?.aborted).toBe(true);
+      finish?.(makeBlob());
+      await Promise.resolve();
+      expect(create).not.toHaveBeenCalled();
+    } finally {
+      create.mockRestore();
+    }
+  });
+
+  it('keeps PDF previews sandboxed and delegates explicit downloads', async () => {
+    const pdf: DocumentItem = { ...item, originalName: 'file.pdf', mimeType: 'application/pdf', size: 12, visibility: 'public' };
+    const onDownload = vi.fn(async () => {});
+    render(DocumentViewer, { document: pdf, publicUrl: 'https://example.test/file.pdf', maxPreviewBytes: 1024, onDownload });
+    await expect.element(page.getByTitle('Document preview')).toHaveAttribute('sandbox', '');
+    await expect.element(page.getByTitle('Document preview')).toHaveAttribute('src', 'https://example.test/file.pdf');
+    await page.getByRole('button', { name: 'Download' }).click();
+    expect(onDownload).toHaveBeenCalledWith(pdf);
   });
 });
