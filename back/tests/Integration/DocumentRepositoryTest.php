@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace SymSvel\Module\Documents\Tests\Integration;
 
 use Doctrine\DBAL\Connection;
-use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Platforms\AbstractPlatform;
 use Doctrine\DBAL\Platforms\MariaDBPlatform;
@@ -29,22 +28,31 @@ final class DocumentRepositoryTest extends TestCase
 
     protected function setUp(): void
     {
-        require_once dirname(__DIR__, 3).'/Migration/Version20261202120000.php';
-        require_once dirname(__DIR__, 3).'/Migration/Version20261202140000.php';
-        $this->connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
-        $migration = new Version20261202120000($this->connection, new NullLogger());
-        $schema = new Schema();
-        $migration->up($schema);
-        (new Version20261202140000($this->connection, new NullLogger()))->up($schema);
-        foreach ($schema->toSql($this->connection->getDatabasePlatform()) as $sql) {
-            $this->connection->executeStatement($sql);
-        }
+        $this->connection = DatabaseFixture::connect();
+        DatabaseFixture::migrate($this->connection);
         $this->repository = new DocumentRepository($this->connection);
     }
 
     protected function tearDown(): void
     {
-        $this->connection->close();
+        DatabaseFixture::close($this->connection);
+    }
+
+    public function testActualMigrationDownAndUp(): void
+    {
+        $manager = $this->connection->createSchemaManager();
+        $schema = $manager->introspectSchema();
+        $target = clone $schema;
+        (new Version20261202140000($this->connection, new NullLogger()))->down($target);
+        (new Version20261202120000($this->connection, new NullLogger()))->down($target);
+        foreach ($this->connection->getDatabasePlatform()->getAlterSchemaSQL($manager->createComparator()->compareSchemas($schema, $target)) as $sql) {
+            $this->connection->executeStatement($sql);
+        }
+        self::assertSame([], $manager->listTableNames());
+        DatabaseFixture::migrate($this->connection);
+        self::assertTrue($manager->tablesExist(['symsvel_documents', 'symsvel_document_deletions']));
+        $this->repository->insert($this->document());
+        self::assertNotNull($this->repository->find(str_repeat('a', 32)));
     }
 
     public function testRoundTripAndDeletion(): void

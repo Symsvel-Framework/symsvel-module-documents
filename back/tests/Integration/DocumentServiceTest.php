@@ -5,12 +5,7 @@ declare(strict_types=1);
 namespace SymSvel\Module\Documents\Tests\Integration;
 
 use Doctrine\DBAL\Connection;
-use Doctrine\DBAL\DriverManager;
-use Doctrine\DBAL\Schema\Schema;
-use DoctrineMigrations\Version20261202120000;
-use DoctrineMigrations\Version20261202140000;
 use PHPUnit\Framework\TestCase;
-use Psr\Log\NullLogger;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 use SymSvel\Module\Documents\DocumentCreationException;
 use SymSvel\Module\Documents\DocumentDeletionException;
@@ -37,15 +32,8 @@ final class DocumentServiceTest extends TestCase
 
     protected function setUp(): void
     {
-        require_once dirname(__DIR__, 3).'/Migration/Version20261202120000.php';
-        require_once dirname(__DIR__, 3).'/Migration/Version20261202140000.php';
-        $this->connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
-        $schema = new Schema();
-        (new Version20261202120000($this->connection, new NullLogger()))->up($schema);
-        (new Version20261202140000($this->connection, new NullLogger()))->up($schema);
-        foreach ($schema->toSql($this->connection->getDatabasePlatform()) as $sql) {
-            $this->connection->executeStatement($sql);
-        }
+        $this->connection = DatabaseFixture::connect();
+        DatabaseFixture::migrate($this->connection);
         $this->repository = new DocumentRepository($this->connection);
         $this->root = sys_get_temp_dir().'/symsvel-documents-service-'.bin2hex(random_bytes(12));
         mkdir($this->root, 0700);
@@ -54,7 +42,7 @@ final class DocumentServiceTest extends TestCase
 
     protected function tearDown(): void
     {
-        $this->connection->close();
+        DatabaseFixture::close($this->connection);
         $iterator = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($this->root, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::CHILD_FIRST);
         foreach ($iterator as $entry) {
             $entry->isDir() ? rmdir($entry->getPathname()) : unlink($entry->getPathname());
@@ -208,8 +196,7 @@ final class DocumentServiceTest extends TestCase
 
     public function testForeignKeyRestrictionProtectsFileBeforeDeletion(): void
     {
-        $this->connection->executeStatement('PRAGMA foreign_keys = ON');
-        $this->connection->executeStatement('CREATE TABLE example_relation (document_id VARCHAR(32) NOT NULL REFERENCES symsvel_documents(id) ON DELETE RESTRICT)');
+        $this->connection->executeStatement('CREATE TABLE example_relation (document_id VARCHAR(32) NOT NULL, CONSTRAINT fk_example_document FOREIGN KEY (document_id) REFERENCES symsvel_documents(id) ON DELETE RESTRICT)');
         $source = $this->source();
         try {
             $document = $this->service()->store($source, 'notes.txt', DocumentVisibility::PRIVATE, $this->policy());
