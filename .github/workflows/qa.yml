@@ -11,6 +11,7 @@ jobs:
           extensions: pdo_sqlite, intl, fileinfo, pcntl, posix
       - run: composer install --no-interaction --prefer-dist
       - run: composer qa
+      - run: php tests/recipe-contract.php
       - name: Qualify native storage with distinct Linux accounts
         run: |
           if ! command -v setfacl >/dev/null 2>&1 || ! command -v getfacl >/dev/null 2>&1; then

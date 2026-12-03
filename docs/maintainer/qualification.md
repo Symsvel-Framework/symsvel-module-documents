@@ -74,3 +74,9 @@ EN: use only a qualification project and files without personal data; back up be
 FR : S3, double sauvegarde automatique, fallback distant, Range, antivirus générique et GED ne font pas partie de cette V1. La sauvegarde opérationnelle reste nécessaire ; aucune garantie de durabilité après panne électrique n'est déduite des tests SIGKILL.
 
 EN: S3, automatic dual saving, remote fallback, Range, generic malware scanning and full document management are outside this V1. Operational backups remain necessary; SIGKILL tests do not establish power-loss durability.
+
+## Recette Flex / Flex recipe
+
+FR : le modèle de recette Documents active uniquement DocumentsBundle dans tous les environnements. L'import Controller issu du squelette Module Maker est retiré : Documents ne possède aucune route générique ni répertoire Controller à importer. Aucun fichier de configuration d'infrastructure n'est copié. Le Setup reste propriétaire des variables de stockage ; le module métier possède ses routes. Le contrat est vérifié par la QA. L'index et le JSON aplati du catalogue Flex doivent être qualifiés et promus séparément ; le modèle dans ce dépôt ne publie rien.
+
+EN: the Documents recipe template only activates DocumentsBundle in all environments. The Module Maker skeleton's Controller import is removed: Documents has no generic route or Controller directory to import. No infrastructure configuration file is copied. Setup owns storage variables; business modules own their routes. QA checks the contract. The Flex index and flattened recipe must be separately qualified and promoted; this repository template publishes nothing.
