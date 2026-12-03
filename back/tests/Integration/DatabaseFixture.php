@@ -12,14 +12,17 @@ use DoctrineMigrations\Version20261202120000;
 use DoctrineMigrations\Version20261202140000;
 use Psr\Log\NullLogger;
 
-/** Only in-memory SQLite or explicitly dedicated, local CI databases. */
+/** Only test-owned SQLite or explicitly dedicated, local CI databases. */
 final class DatabaseFixture
 {
-    public static function connect(): Connection
+    /** A file-backed SQLite database is needed only for process-crash tests. */
+    public static function connect(?string $sqlitePath = null): Connection
     {
         $engine = getenv('SYMSVEL_DOCUMENTS_TEST_ENGINE') ?: 'sqlite';
         if ('sqlite' === $engine) {
-            $connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
+            $connection = DriverManager::getConnection(['driver' => 'pdo_sqlite'] + (
+                null === $sqlitePath ? ['memory' => true] : ['path' => $sqlitePath]
+            ));
         } else {
             if ('true' !== getenv('CI') || 'true' !== getenv('GITHUB_ACTIONS')) {
                 throw new \RuntimeException('External database fixtures are reserved for isolated GitHub CI.');

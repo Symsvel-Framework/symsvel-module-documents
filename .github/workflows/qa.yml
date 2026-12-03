@@ -8,6 +8,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'
+          extensions: pdo_sqlite, intl, fileinfo, pcntl, posix
       - run: composer install --no-interaction --prefer-dist
       - run: composer qa
 
@@ -98,7 +99,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'
-          extensions: pdo_sqlite, pdo_pgsql, pdo_mysql, intl, fileinfo
+          extensions: pdo_sqlite, pdo_pgsql, pdo_mysql, intl, fileinfo, pcntl, posix
           coverage: none
       - run: composer install --no-interaction --prefer-dist
       - name: Execute real database integration suite
