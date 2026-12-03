@@ -80,3 +80,10 @@ EN: S3, automatic dual saving, remote fallback, Range, generic malware scanning 
 FR : le modèle de recette Documents active uniquement DocumentsBundle dans tous les environnements. L'import Controller issu du squelette Module Maker est retiré : Documents ne possède aucune route générique ni répertoire Controller à importer. Aucun fichier de configuration d'infrastructure n'est copié. Le Setup reste propriétaire des variables de stockage ; le module métier possède ses routes. Le contrat est vérifié par la QA. L'index et le JSON aplati du catalogue Flex doivent être qualifiés et promus séparément ; le modèle dans ce dépôt ne publie rien.
 
 EN: the Documents recipe template only activates DocumentsBundle in all environments. The Module Maker skeleton's Controller import is removed: Documents has no generic route or Controller directory to import. No infrastructure configuration file is copied. Setup owns storage variables; business modules own their routes. QA checks the contract. The Flex index and flattened recipe must be separately qualified and promoted; this repository template publishes nothing.
+
+
+## Validation URL et lint des consommateurs / Consumer URL validation and lint
+
+FR : le contrôle des URL publiques rejette toujours les caractères ASCII 0 à 32, DEL et l'antislash avant leur interprétation par URL. Le parcours de caractères remplace l'expression régulière incompatible avec la règle ESLint no-control-regex des hôtes, sans désactiver cette règle. Les tests navigateur couvrent chaque caractère interdit dans les trois scopes et les URL avec espace encodé. La QA Documents exécute également ESLint sur preview.ts dans chaque hôte assemblé.
+
+EN: public URL validation still rejects ASCII codes 0 through 32, DEL and backslashes before URL parsing. Character iteration replaces the regular expression incompatible with the hosts' no-control-regex ESLint rule, without disabling it. Browser tests cover every forbidden character in all three scopes and encoded spaces. Documents QA also runs ESLint on preview.ts in each assembled host.

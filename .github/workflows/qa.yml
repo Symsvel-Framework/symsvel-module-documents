@@ -51,6 +51,8 @@ jobs:
         working-directory: assembled
       - run: npm run check
         working-directory: assembled
+      - run: npx --no-install eslint src/lib/modules/documents/preview.ts
+        working-directory: assembled
       - run: npx playwright install --with-deps chromium
         working-directory: assembled
       - run: npm run test:unit -- --run src/lib/modules/documents/documents.svelte.spec.ts

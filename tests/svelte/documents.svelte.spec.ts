@@ -1,6 +1,7 @@
 import { page } from 'vitest/browser';
 import { describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
+import { safePublicUrl } from './preview';
 import { DocumentList, DocumentSelector, DocumentUploader, DocumentViewer, type DocumentItem } from './index';
 
 const item: DocumentItem = { id: 'opaque', originalName: 'notes.txt', mimeType: 'text/plain', size: 12, visibility: 'private' };
@@ -62,6 +63,17 @@ describe('Documents reusable components', () => {
 });
 
 describe('Document viewer', () => {
+  it('rejects every ASCII control character, space, DEL and backslash in public URLs', () => {
+    for (const code of [...Array.from({ length: 33 }, (_, index) => index), 127, 92]) {
+      const character = String.fromCharCode(code);
+      expect(safePublicUrl('https://example.test/a' + character + 'b.png')).toBeNull();
+      expect(safePublicUrl(character + 'https://example.test/a.png')).toBeNull();
+    }
+    expect(safePublicUrl('https://example.test/a%20b.png')).toBe('https://example.test/a%20b.png');
+    expect(safePublicUrl('https://name:secret@example.test/a.png')).toBeNull();
+    expect(safePublicUrl('javascript:alert(1)')).toBeNull();
+  });
+
   const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0));
   const image: DocumentItem = { ...item, originalName: 'image.png', mimeType: 'image/png', size: png.byteLength };
   const makeBlob = () => new Blob([png], { type: 'image/png' });

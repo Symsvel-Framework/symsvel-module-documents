@@ -9,7 +9,11 @@ export function previewKind(mime: string): PreviewKind | null {
 
 /** Only use a trusted public URL supplied by the owning business module. */
 export function safePublicUrl(value?: string): string | null {
-  if (!value || /[\u0000-\u0020\u007f\\]/.test(value)) return null;
+  if (!value) return null;
+  for (const character of value) {
+    const code = character.charCodeAt(0);
+    if (code <= 32 || code === 127 || character === '\\') return null;
+  }
   try {
     const url = new URL(value);
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return null;
