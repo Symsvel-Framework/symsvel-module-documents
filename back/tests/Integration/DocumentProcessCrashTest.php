@@ -27,6 +27,7 @@ final class DocumentProcessCrashTest extends TestCase
     {
         yield 'creation before publication' => ['before-write'];
         yield 'creation after publication' => ['after-write'];
+        yield 'public creation during staging' => ['mid-write'];
         yield 'deletion before unlink' => ['before-delete'];
         yield 'deletion after unlink' => ['after-delete'];
     }
@@ -55,6 +56,9 @@ final class DocumentProcessCrashTest extends TestCase
             $unrelated = self::store($service, 'unrelated.txt');
             $deleting = str_ends_with($boundary, 'delete');
             $target = $deleting ? self::store($service, 'target.txt') : null;
+            $midWrite = 'mid-write' === $boundary;
+            $visibility = $midWrite ? DocumentVisibility::PUBLIC : DocumentVisibility::PRIVATE;
+            $payload = $midWrite ? str_repeat("Example text.\n", 65536) : 'Example text.';
 
             // Do not share an open PDO socket/SQLite handle across fork.
             $connection->close();
@@ -63,11 +67,11 @@ final class DocumentProcessCrashTest extends TestCase
             if (0 === $pid) {
                 try {
                     self::configureConnection($connection);
-                    $worker = self::service(new DocumentRepository($connection), new CrashBoundaryStorage($storage, $boundary));
+                    $worker = self::service(new DocumentRepository($connection), new CrashBoundaryStorage($storage, $boundary, $volume));
                     if ($deleting) {
                         $worker->delete($target->id);
                     } else {
-                        self::store($worker, 'target.txt');
+                        self::store($worker, 'target.txt', $visibility, $payload);
                     }
                 } catch (\Throwable) {
                     // A normal exception is not the expected abrupt termination.
@@ -108,11 +112,35 @@ final class DocumentProcessCrashTest extends TestCase
                 $pending = $repository->findPending($id);
                 self::assertNotNull($pending);
                 self::assertNull($service->find($id));
-                if ('before-write' === $boundary) {
+                self::assertSame($visibility, $pending->visibility);
+                if ('before-write' === $boundary || $midWrite) {
                     self::assertSame(RecoveryStatus::NOT_VISIBLE, $recovery->inspectCreation($id));
-                    self::assertFileDoesNotExist($volume.'/private/'.$pending->storageKey);
+                    self::assertFileDoesNotExist($volume.'/'.$visibility->value.'/'.$pending->storageKey);
+                    if ($midWrite) {
+                        $staging = glob($volume.'/.documents-*.tmp');
+                        self::assertIsArray($staging);
+                        self::assertCount(1, $staging);
+                        $partial = $staging[0];
+                        clearstatcache(true, $partial);
+                        self::assertFalse(is_link($partial));
+                        self::assertSame(0600, fileperms($partial) & 0777);
+                        $length = filesize($partial);
+                        self::assertGreaterThan(0, $length);
+                        self::assertLessThan(strlen($payload), $length);
+                        self::assertSame(substr($payload, 0, $length), file_get_contents($partial));
+                        self::assertSame(strlen($payload), $pending->size);
+                        self::assertSame(hash('sha256', $payload), $pending->sha256);
+                        self::assertSame(['.', '..'], scandir($volume.'/public'));
+                    }
                     $recovery->discardConfirmedMissingCreation($id);
                     self::assertNull($service->find($id));
+                    if ($midWrite) {
+                        // Acknowledging a missing final file must not sweep
+                        // abandoned staging data. It requires separate review.
+                        self::assertFileExists($partial);
+                        self::assertSame(substr($payload, 0, $length), file_get_contents($partial));
+                        self::assertSame(['.', '..'], scandir($volume.'/public'));
+                    }
                 } else {
                     self::assertSame(RecoveryStatus::VERIFIED, $recovery->inspectCreation($id));
                     $recovery->recoverCreation($id);
@@ -155,13 +183,17 @@ final class DocumentProcessCrashTest extends TestCase
         return new DocumentService($repository, $storage, new StorageUrlResolver('https://cdn.example.test'));
     }
 
-    private static function store(DocumentService $service, string $name): Document
-    {
+    private static function store(
+        DocumentService $service,
+        string $name,
+        DocumentVisibility $visibility = DocumentVisibility::PRIVATE,
+        string $payload = 'Example text.',
+    ): Document {
         $source = fopen('php://temp', 'w+b');
-        fwrite($source, 'Example text.');
+        fwrite($source, $payload);
         rewind($source);
         try {
-            return $service->store($source, $name, DocumentVisibility::PRIVATE, new UploadPolicy(1024, ['text/plain' => 'txt']));
+            return $service->store($source, $name, $visibility, new UploadPolicy(max(1024, strlen($payload)), ['text/plain' => 'txt']));
         } finally {
             fclose($source);
         }
@@ -192,14 +224,28 @@ final class DocumentProcessCrashTest extends TestCase
 /** Test-only decorator: stop the worker precisely at a real storage boundary. */
 final class CrashBoundaryStorage implements StorageOperatorInterface
 {
-    public function __construct(private readonly StorageOperatorInterface $inner, private readonly string $boundary)
-    {
+    public function __construct(
+        private readonly StorageOperatorInterface $inner,
+        private readonly string $boundary,
+        private readonly string $volume,
+    ) {
     }
 
     public function write(StorageSpace $space, string $key, mixed $source): StorageWriteResult
     {
         if ('before-write' === $this->boundary) {
             self::kill();
+        }
+        if ('mid-write' === $this->boundary) {
+            $stat = fstat($source);
+            if (false === $stat || $stat['size'] <= 65536
+                || !stream_filter_register('symsvel.test.crash-during-staging', CrashDuringStagingFilter::class)
+                || false === stream_filter_append($source, 'symsvel.test.crash-during-staging', STREAM_FILTER_READ, [
+                    'volume' => $this->volume,
+                    'size' => $stat['size'],
+                ])) {
+                throw new \RuntimeException('Unable to prepare staging crash fixture.');
+            }
         }
         $result = $this->inner->write($space, $key, $source);
         if ('after-write' === $this->boundary) {
@@ -237,5 +283,33 @@ final class CrashBoundaryStorage implements StorageOperatorInterface
         posix_kill(posix_getpid(), SIGKILL);
         // Failing to deliver SIGKILL must not masquerade as success.
         exit(93);
+    }
+}
+
+/**
+ * Test-only source filter. Do not interrupt until actual staging bytes are
+ * observable on disk. A successful write or ordinary exception fails the
+ * parent's SIGKILL assertion instead of giving a false positive.
+ */
+final class CrashDuringStagingFilter extends \php_user_filter
+{
+    public function filter($in, $out, &$consumed, bool $closing): int
+    {
+        $paths = glob($this->params['volume'].'/.documents-*.tmp');
+        if (is_array($paths) && 1 === count($paths)) {
+            clearstatcache(true, $paths[0]);
+            $size = filesize($paths[0]);
+            if (false !== $size && $size > 0 && $size < $this->params['size']) {
+                posix_kill(posix_getpid(), SIGKILL);
+                exit(94);
+            }
+        }
+
+        while ($bucket = stream_bucket_make_writeable($in)) {
+            $consumed += $bucket->datalen;
+            stream_bucket_append($out, $bucket);
+        }
+
+        return PSFS_PASS_ON;
     }
 }
