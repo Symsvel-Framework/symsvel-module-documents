@@ -55,6 +55,7 @@ switch ($mode) {
         break;
 
     case 'write':
+    case 'write-acl':
         umask(0022);
         $storage = new LocalStorageOperator($root);
         foreach (StorageSpace::cases() as $space) {
@@ -66,9 +67,11 @@ switch ($mode) {
         }
         // A restrictive umask can prevent static public reads through newly
         // created directories, despite the final file being mode 0644.
-        umask(0077);
-        writeFixture($storage, StorageSpace::PUBLIC, 'restrictive/asset.txt', $payload);
-        ensure((fileperms($root.'/public/restrictive') & 0777) === 0700, 'Restrictive umask not reproduced.');
+        if ($mode === 'write') {
+            umask(0077);
+            writeFixture($storage, StorageSpace::PUBLIC, 'restrictive/asset.txt', $payload);
+            ensure((fileperms($root.'/public/restrictive') & 0777) === 0700, 'Restrictive umask not reproduced.');
+        }
         break;
 
     case 'reader':
@@ -86,7 +89,39 @@ switch ($mode) {
         ensure(@unlink($root.'/public/'.$key) === false, 'Reader can remove published media.');
         break;
 
+    case 'acl-peer':
+        // Both identities have rwx on the top-level volume. Inherited
+        // ACL entries alone do not guarantee effective rights on children.
+        foreach ([$root, $root.'/public', $root.'/private', $root.'/system'] as $directory) {
+            ensure(is_writable($directory), 'Peer lacks the granted top-level write ACL.');
+        }
+        ensure(@file_get_contents($root.'/public/'.$key) === $payload, 'Peer cannot read public bytes.');
+        foreach (['private', 'system'] as $space) {
+            ensure(@scandir($root.'/'.$space.'/nested') === false, 'Protected descendant is accessible to peer.');
+            ensure(@file_get_contents($root.'/'.$space.'/'.$key) === false, 'Protected file is accessible to peer.');
+        }
+        foreach (StorageSpace::cases() as $space) {
+            ensure(@file_put_contents($root.'/'.$space->value.'/nested/peer.txt', 'denied') === false, 'Peer can write in masked descendant.');
+            ensure(@unlink($root.'/'.$space->value.'/'.$key) === false, 'Peer can remove file in masked descendant.');
+        }
+        ensure(@file_put_contents($root.'/public/'.$key, 'overwrite') === false, 'Peer can overwrite public bytes.');
+        break;
+
+    case 'acl-reader':
+        ensure(@file_get_contents($root.'/public/'.$key) === $payload, 'Static reader cannot read ACL-provisioned public bytes.');
+        ensure(@scandir($root) === false, 'Static reader can list ACL-provisioned root.');
+        foreach (['private', 'system'] as $space) {
+            ensure(@scandir($root.'/'.$space) === false, 'Static reader can list protected space.');
+            ensure(@file_get_contents($root.'/'.$space.'/'.$key) === false, 'Static reader can read protected file.');
+        }
+        foreach ([$root, $root.'/public', $root.'/public/nested', $root.'/private', $root.'/system'] as $directory) {
+            ensure(@file_put_contents($directory.'/unauthorized.txt', 'denied') === false, 'Static reader can write.');
+        }
+        ensure(@unlink($root.'/public/'.$key) === false, 'Static reader can delete public bytes.');
+        break;
+
     case 'recover':
+    case 'recover-acl':
         // A fresh CLI process using the same runtime identity can inspect
         // and remove bytes without changing owner, mode or ACL.
         $storage = new LocalStorageOperator($root);
@@ -101,7 +136,9 @@ switch ($mode) {
             ensure($storage->delete($space, $key), 'Writer cannot delete its file.');
             ensure(!$storage->exists($space, $key), 'Deleted file still visible.');
         }
-        ensure($storage->delete(StorageSpace::PUBLIC, 'restrictive/asset.txt'), 'Writer cannot remove restrictive-umask fixture.');
+        if ($mode === 'recover') {
+            ensure($storage->delete(StorageSpace::PUBLIC, 'restrictive/asset.txt'), 'Writer cannot remove restrictive-umask fixture.');
+        }
         break;
 
     default:
