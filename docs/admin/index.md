@@ -1,3 +1,31 @@
 # Documents
 
-Documentation admin.
+## FR : administration
+
+Documents fournit des services et des composants aux modules de votre application. Il n'ajoute pas de bibliothèque documentaire globale, de menu d'administration ni de droit d'accès universel. Les fichiers associés à une fiche sont gérés depuis le module qui possède cette fiche ; ses permissions déterminent qui peut les consulter, les ajouter ou les supprimer.
+
+- Un document public est destiné à une diffusion directe sur le web. Toute personne disposant de son URL peut y accéder.
+- Un document privé est accessible uniquement par les fonctionnalités autorisées du module métier. La connaissance d'un identifiant ne confère aucun droit.
+- Les limites de taille, les formats acceptés, les règles de remplacement, de suppression et de conservation dépendent de la fonctionnalité métier.
+- Une suppression ou un retrait d'accès ne peut pas effacer une copie déjà téléchargée.
+
+En cas d'erreur, ne contournez pas les permissions et ne relancez pas aveuglément une opération dont le résultat est incertain. Relevez l'opération et le contexte, puis contactez le responsable technique. Ne transmettez pas de jeton d'authentification ni de contenu confidentiel dans un ticket.
+
+L'administration technique du stockage et la réconciliation des opérations interrompues relèvent de l'opérateur du projet, pas d'un écran BO générique. Il n'existe pas de purge automatique des fichiers orphelins.
+
+Statut : module en qualification avant promotion dans le socle.
+
+## EN: administration
+
+Documents provides services and components to your application's modules. It adds no global document library, administration menu or universal access permission. Files attached to a record are managed in the module that owns that record; its permissions decide who can view, add or delete them.
+
+- A public document is intended for direct web distribution. Anyone with its URL can access it.
+- A private document is available only through authorized business features. Knowing an identifier grants no access.
+- Size limits, allowed formats, replacement, deletion and retention policies depend on the business feature.
+- Deletion or access withdrawal cannot erase a previously downloaded copy.
+
+On failure, do not bypass permissions or blindly retry an operation with an uncertain outcome. Record the operation and context and contact the technical operator. Never include authentication tokens or confidential file contents in a support ticket.
+
+Technical storage administration and recovery of interrupted operations belong to the project operator, not a generic BO screen. There is no automatic orphan purge.
+
+Status: module under qualification before distribution.
