@@ -457,6 +457,83 @@ final class DocumentServiceTest extends TestCase
         self::assertEquals($document, $this->service()->find($document->id));
     }
 
+    public function testExclusiveFolderInspectionCorrelatesAllDurablePhasesWithoutMutations(): void
+    {
+        $folder = 'operations/avatar_12';
+        $id = str_repeat('a', 32);
+        $document = new Document($id, 'notes.txt', $folder.'/'.$id.'.txt', 'text/plain', strlen('Example text.'), hash('sha256', 'Example text.'), DocumentVisibility::PRIVATE, new \DateTimeImmutable('2026-12-02T12:00:00Z'));
+        $recovery = new DocumentRecovery($this->repository, $this->storage);
+        $otherSource = $this->source();
+        try {
+            $other = $this->service()->store($otherSource, 'notes.txt', DocumentVisibility::PRIVATE, $this->policy(), 'operations/avatarX12');
+            rewind($otherSource);
+            $sibling = $this->service()->store($otherSource, 'notes.txt', DocumentVisibility::PRIVATE, $this->policy(), $folder.'3');
+        } finally {
+            fclose($otherSource);
+        }
+        self::assertNull($recovery->inspectExclusiveFolder($folder));
+
+        $this->repository->reserve($document);
+        self::assertSame(['id' => $id, 'phase' => 'pending', 'visibility' => DocumentVisibility::PRIVATE, 'status' => RecoveryStatus::NOT_VISIBLE], $recovery->inspectExclusiveFolder($folder));
+        $source = $this->source();
+        try {
+            $this->storage->write(StorageSpace::PRIVATE, $document->storageKey, $source);
+        } finally {
+            fclose($source);
+        }
+        self::assertSame(RecoveryStatus::VERIFIED, $recovery->inspectExclusiveFolder($folder)['status']);
+        self::assertNull($this->repository->find($id));
+
+        $recovery->recoverCreation($id);
+        self::assertSame(['id' => $id, 'phase' => 'ready', 'visibility' => DocumentVisibility::PRIVATE, 'status' => RecoveryStatus::VERIFIED], $recovery->inspectExclusiveFolder($folder));
+        self::assertSame(RecoveryStatus::VERIFIED, $recovery->inspectReady($id));
+        file_put_contents($this->root.'/private/'.$document->storageKey, 'Different tex');
+        self::assertSame(RecoveryStatus::MISMATCH, $recovery->inspectExclusiveFolder($folder)['status']);
+        self::assertNotNull($this->repository->find($id));
+        file_put_contents($this->root.'/private/'.$document->storageKey, 'Example text.');
+
+        $this->repository->requestDeletion($id);
+        self::assertSame(['id' => $id, 'phase' => 'deletion', 'visibility' => DocumentVisibility::PRIVATE, 'status' => RecoveryStatus::PRESENT], $recovery->inspectExclusiveFolder($folder));
+        $this->storage->delete(StorageSpace::PRIVATE, $document->storageKey);
+        self::assertSame(RecoveryStatus::NOT_VISIBLE, $recovery->inspectExclusiveFolder($folder)['status']);
+        self::assertNotNull($this->repository->findDeletion($id));
+        $recovery->acknowledgeConfirmedMissingDeletion($id);
+        self::assertNull($recovery->inspectExclusiveFolder($folder));
+        self::assertSame(RecoveryStatus::NOT_FOUND, $recovery->inspectReady($id));
+        self::assertNotNull($this->repository->find($other->id));
+        self::assertNotNull($this->repository->find($sibling->id));
+    }
+
+    public function testExclusiveFolderInspectionRefusesAmbiguousMetadata(): void
+    {
+        $recovery = new DocumentRecovery($this->repository, $this->storage);
+        $source = $this->source();
+        try {
+            $first = $this->service()->store($source, 'notes.txt', DocumentVisibility::PRIVATE, $this->policy(), 'operations/a');
+            rewind($source);
+            $second = $this->service()->store($source, 'notes.txt', DocumentVisibility::PUBLIC, $this->policy(), 'operations/a');
+            rewind($source);
+            $nested = $this->service()->store($source, 'notes.txt', DocumentVisibility::PRIVATE, $this->policy(), 'operations/b/nested');
+            rewind($source);
+            $variant = $this->service()->store($source, 'notes.txt', DocumentVisibility::PRIVATE, $this->policy(), 'operations/C');
+        } finally {
+            fclose($source);
+        }
+        $this->repository->requestDeletion($second->id);
+        foreach (['operations/a', 'operations/b', 'operations/c'] as $folder) {
+            try {
+                $recovery->inspectExclusiveFolder($folder);
+                self::fail('Ambiguous folder must not be interpreted as a single creation.');
+            } catch (\RuntimeException $error) {
+                self::assertSame('documents.lifecycle.recovery_conflict', $error->getMessage());
+            }
+        }
+        self::assertNotNull($this->repository->find($first->id));
+        self::assertNotNull($this->repository->findDeletion($second->id));
+        self::assertNotNull($this->repository->find($nested->id));
+        self::assertNotNull($this->repository->find($variant->id));
+    }
+
     private function pendingDocument(string $char): Document
     {
         return new Document(str_repeat($char, 32), 'notes.txt', str_repeat($char, 32).'.txt', 'text/plain', strlen('Example text.'), hash('sha256', 'Example text.'), DocumentVisibility::PRIVATE, new \DateTimeImmutable('2026-12-02T12:00:00Z'));

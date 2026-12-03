@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace SymSvel\Module\Documents\Recovery;
 
 use SymSvel\Module\Documents\Document;
+use SymSvel\Module\Documents\DocumentVisibility;
 use SymSvel\Module\Documents\Persistence\DocumentRepository;
 use SymSvel\Module\Documents\Storage\StorageOperatorInterface;
 use SymSvel\Module\Documents\Storage\StorageSpace;
@@ -32,6 +33,39 @@ final class DocumentRecovery
     public function deletionIds(int $limit = 100, ?string $after = null): array
     {
         return $this->repository->deletionIds($limit, $after);
+    }
+
+    /**
+     * Maintenance-only correlation for a dedicated single-upload folder.
+     * The caller owns the business intent and decides what to do with it.
+     * Null means no metadata candidate, never verified physical absence.
+     *
+     * @return array{id: string, phase: 'pending'|'ready'|'deletion', visibility: DocumentVisibility, status: RecoveryStatus}|null
+     */
+    public function inspectExclusiveFolder(string $folder): ?array
+    {
+        $entry = $this->repository->findExclusiveFolderEntry($folder);
+        if ($entry === null) {
+            return null;
+        }
+        $record = $entry['record'];
+        $status = match ($entry['phase']) {
+            'pending' => $this->inspectCreation($record->id),
+            'ready' => $this->inspectReady($record->id),
+            'deletion' => $this->inspectDeletion($record->id),
+        };
+        if ($status === RecoveryStatus::NOT_FOUND) {
+            throw new \RuntimeException('documents.lifecycle.recovery_conflict');
+        }
+
+        return ['id' => $record->id, 'phase' => $entry['phase'], 'visibility' => $record->visibility, 'status' => $status];
+    }
+
+    public function inspectReady(string $id): RecoveryStatus
+    {
+        $document = $this->repository->find($id);
+
+        return null === $document ? RecoveryStatus::NOT_FOUND : $this->inspectBytes($document);
     }
 
     public function inspectCreation(string $id): RecoveryStatus

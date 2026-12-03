@@ -10,6 +10,7 @@ use Doctrine\DBAL\Types\Types;
 use SymSvel\Module\Documents\Document;
 use SymSvel\Module\Documents\DocumentVisibility;
 use SymSvel\Module\Documents\Recovery\DeletionIntent;
+use SymSvel\Module\Documents\Storage\StoragePathResolver;
 
 /** @internal Metadata persistence only; no authorization or filesystem mutation. */
 final class DocumentRepository
@@ -178,6 +179,57 @@ final class DocumentRepository
         }
 
         return $query->executeQuery()->fetchFirstColumn();
+    }
+
+    /**
+     * Maintenance only: locate an entry in a caller-reserved single-document
+     * folder, including pending and deletion evidence. Never infer absence of
+     * bytes from absence of metadata. Not a business listing or access grant.
+     *
+     * @return array{phase: 'pending'|'ready'|'deletion', record: Document|DeletionIntent}|null
+     */
+    public function findExclusiveFolderEntry(string $folder): ?array
+    {
+        $prefix = (new StoragePathResolver())->validateKey($folder).'/';
+        // Escape SQL wildcards; detect case variants consistently on all
+        // supported engines, then require the exact canonical byte spelling.
+        $pattern = strtr(strtolower($prefix), ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
+        $entries = [];
+        foreach ([self::TABLE, self::DELETIONS] as $table) {
+            $query = $this->connection->createQueryBuilder()
+                ->select('id', 'storage_key')
+                ->from($table)
+                ->where("LOWER(storage_key) LIKE :prefix ESCAPE '!'")
+                ->setParameter('prefix', $pattern)
+                ->setMaxResults(2);
+            if ($table === self::TABLE) {
+                $query->addSelect('state');
+            }
+            foreach ($query->executeQuery()->fetchAllAssociative() as $row) {
+                $key = (string) $row['storage_key'];
+                $id = (string) $row['id'];
+                // A descendant, case collision, unexpected filename, or more
+                // than one candidate is ambiguous; preserve everything.
+                if ($entries !== [] || !str_starts_with($key, $prefix)
+                    || 1 !== preg_match('/\A[0-9a-f]{32}\z/D', $id)
+                    || 1 !== preg_match('/\A'.preg_quote($id, '/').'\.[a-z0-9]{1,12}\z/D', substr($key, strlen($prefix)))) {
+                    throw new \RuntimeException('documents.lifecycle.recovery_conflict');
+                }
+                $phase = $table === self::DELETIONS ? 'deletion' : $row['state'];
+                $record = match ($phase) {
+                    'pending' => $this->findPending($id),
+                    'ready' => $this->find($id),
+                    'deletion' => $this->findDeletion($id),
+                    default => throw new \RuntimeException('documents.lifecycle.recovery_conflict'),
+                };
+                if ($record === null || $record->storageKey !== $key) {
+                    throw new \RuntimeException('documents.lifecycle.recovery_conflict');
+                }
+                $entries[] = ['phase' => $phase, 'record' => $record];
+            }
+        }
+
+        return $entries[0] ?? null;
     }
 
     public function findDeletion(string $id): ?DeletionIntent
