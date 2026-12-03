@@ -11,6 +11,8 @@ jobs:
           extensions: pdo_sqlite, intl, fileinfo, pcntl, posix
       - run: composer install --no-interaction --prefer-dist
       - run: composer qa
+      - name: Qualify native storage with distinct Linux accounts
+        run: bash back/tests/Fixtures/check-storage-identities.sh
 
   svelte-integration:
     runs-on: ubuntu-latest
