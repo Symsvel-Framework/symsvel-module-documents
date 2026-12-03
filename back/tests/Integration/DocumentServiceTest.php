@@ -238,6 +238,113 @@ final class DocumentServiceTest extends TestCase
         $this->service()->delete($document->id);
     }
 
+    public function testFailureBeforePhysicalPublicationRetainsReservationUntilExplicitRecovery(): void
+    {
+        $storage = $this->createMock(StorageOperatorInterface::class);
+        $storage->expects(self::once())->method('write')->willThrowException(new \RuntimeException('Simulated failure before publication'));
+        $storage->expects(self::never())->method('delete');
+
+        $source = $this->source();
+        try {
+            $this->service($storage)->store($source, 'notes.txt', DocumentVisibility::PRIVATE, $this->policy());
+            self::fail('Expected interrupted creation.');
+        } catch (DocumentCreationException $exception) {
+            $id = $exception->documentId;
+            $pending = $this->repository->findPending($id);
+            self::assertNotNull($pending);
+            self::assertNull($this->service()->find($id));
+            self::assertFalse($this->storage->exists(StorageSpace::PRIVATE, $pending->storageKey));
+            // Fresh recovery object, actual repository and filesystem.
+            $recovery = new DocumentRecovery($this->repository, $this->storage);
+            self::assertSame([$id], $recovery->pendingIds());
+            self::assertSame(RecoveryStatus::NOT_VISIBLE, $recovery->inspectCreation($id));
+            self::assertNotNull($this->repository->findPending($id));
+            // The test owns a known empty volume; explicit confirmation only.
+            $recovery->discardConfirmedMissingCreation($id);
+            self::assertSame([], $recovery->pendingIds());
+            self::assertNull($this->repository->findPending($id));
+        } finally {
+            fclose($source);
+        }
+    }
+
+    public function testAmbiguousFailureAfterPhysicalDeletionRetainsIntentUntilExplicitAcknowledgment(): void
+    {
+        $source = $this->source();
+        try {
+            $document = $this->service()->store($source, 'notes.txt', DocumentVisibility::PRIVATE, $this->policy());
+            rewind($source);
+            $unrelated = $this->service()->store($source, 'other.txt', DocumentVisibility::PRIVATE, $this->policy());
+        } finally {
+            fclose($source);
+        }
+        $storage = $this->createMock(StorageOperatorInterface::class);
+        $storage->expects(self::once())->method('delete')
+            ->with(StorageSpace::PRIVATE, $document->storageKey)
+            ->willReturnCallback(function (StorageSpace $space, string $key): bool {
+                self::assertTrue($this->storage->delete($space, $key));
+                throw new \RuntimeException('Simulated failure after physical unlink');
+            });
+        try {
+            $this->service($storage)->delete($document->id);
+            self::fail('Expected interrupted deletion.');
+        } catch (DocumentDeletionException $exception) {
+            self::assertSame($document->id, $exception->documentId);
+            self::assertNull($this->service()->find($document->id));
+            self::assertNotNull($this->repository->findDeletion($document->id));
+        }
+
+        $recovery = new DocumentRecovery($this->repository, $this->storage);
+        self::assertSame(RecoveryStatus::NOT_VISIBLE, $recovery->inspectDeletion($document->id));
+        self::assertSame([$document->id], $recovery->deletionIds());
+        try {
+            $recovery->resumeDeletion($document->id);
+            self::fail('A missing file must not automatically clear its intent.');
+        } catch (\RuntimeException $exception) {
+            self::assertSame('documents.lifecycle.deletion_incomplete', $exception->getMessage());
+        }
+        self::assertNotNull($this->repository->findDeletion($document->id));
+        // Independent absence check is safe in this isolated test volume.
+        self::assertFileDoesNotExist($this->root.'/private/'.$document->storageKey);
+        $recovery->acknowledgeConfirmedMissingDeletion($document->id);
+        self::assertSame([], $recovery->deletionIds());
+        self::assertEquals($unrelated, $this->service()->find($unrelated->id));
+        $stream = $this->service()->openRead($unrelated->id);
+        try {
+            self::assertSame('Example text.', stream_get_contents($stream));
+        } finally {
+            fclose($stream);
+        }
+    }
+
+    public function testRecoveryRejectsCorruptPendingBytesOfIdenticalLength(): void
+    {
+        $document = $this->pendingDocument('c');
+        $this->repository->reserve($document);
+        $source = fopen('php://temp', 'w+b');
+        $corrupt = 'Example texu.';
+        self::assertSame($document->size, strlen($corrupt));
+        fwrite($source, $corrupt);
+        rewind($source);
+        try {
+            $this->storage->write(StorageSpace::PRIVATE, $document->storageKey, $source);
+        } finally {
+            fclose($source);
+        }
+
+        $recovery = new DocumentRecovery($this->repository, $this->storage);
+        self::assertSame(RecoveryStatus::MISMATCH, $recovery->inspectCreation($document->id));
+        try {
+            $recovery->recoverCreation($document->id);
+            self::fail('Equal length does not establish integrity.');
+        } catch (\RuntimeException $exception) {
+            self::assertSame('documents.lifecycle.recovery_conflict', $exception->getMessage());
+        }
+        self::assertNull($this->service()->find($document->id));
+        self::assertNotNull($this->repository->findPending($document->id));
+        self::assertSame($corrupt, file_get_contents($this->root.'/private/'.$document->storageKey));
+    }
+
     public function testRecoveryInspectsAndPromotesOnlyMatchingPendingBytes(): void
     {
         $recovery = new DocumentRecovery($this->repository, $this->storage);
