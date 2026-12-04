@@ -17,5 +17,9 @@
         "admin": "docs/admin",
         "user": "docs/user"
     },
-    "extensions": []
+    "extensions": [],
+    "manualTables": [
+        "symsvel_documents",
+        "symsvel_document_deletions"
+    ]
 }
