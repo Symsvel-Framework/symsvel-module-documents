@@ -112,7 +112,8 @@
 
 <style>
   .document-download { margin-top: 0; }
-  .document-download button { justify-self: start; }
+  .document-download button { justify-self: start; border-radius: 9px; font: inherit; }
+  .document-download button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
   img { max-width: 100%; max-height: 70vh; object-fit: contain; }
   iframe { width: 100%; min-height: 24rem; border: 0; }
 </style>

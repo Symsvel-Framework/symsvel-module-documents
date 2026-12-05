@@ -77,8 +77,13 @@ FR : `symsvel_documents` et `symsvel_document_deletions` sont déclarées dans `
 EN: `symsvel_documents` and `symsvel_document_deletions` are declared in both `tables` and `manualTables`. They remain exclusively owned by Documents and maintained through its versioned Schema migrations. Tooling dev `0b753cb` (or later including this contract) excludes them from ORM generation; do not use global Doctrine diff or older Tooling. Foreign-key, backup and removal protections remain applicable. No schema or existing receipt change. CI checks the exact declarations.
 
 
-## Contrôles de documents App / App document controls (05/12/2026)
+## Contrôles communs de documents / Shared document controls (05/12/2026)
 
-FR : DocumentUploader et DocumentViewer (App) réutilisent les styles de formulaire natifs de l'hôte pour leurs actions. Le sélecteur de fichiers natif reste accessible au clavier et adopte une présentation cohérente ; les actions ne prennent plus l'apparence HTML brute. Les libellés, les contrôles de taille et les contrats de chargement restent identiques. La qualification navigateur Users couvre le rendu et le cycle avatar réel côté App avec API simulée. Aucun changement de stockage ou d'API.
+FR : DocumentUploader et DocumentViewer (BO, App, Front) réutilisent les styles de formulaire natifs de l'hôte pour leurs actions. Le sélecteur de fichiers natif reste accessible au clavier et adopte une présentation cohérente ; les actions ne prennent plus l'apparence HTML brute. Les libellés, les contrôles de taille et les contrats de chargement restent identiques. La qualification navigateur Users couvre le rendu et le cycle avatar réel côté App avec API simulée. Aucun changement de stockage ou d'API.
 
-EN: App DocumentUploader and DocumentViewer reuse the host's native form action styles. The native file selector remains keyboard accessible and follows the same presentation; actions no longer use raw browser styling. Labels, size checks and loading contracts are unchanged. Users browser qualification covers rendering and the App avatar lifecycle with a mocked API. No storage or API change.
+EN: BO, App and Front DocumentUploader and DocumentViewer reuse the host's native form action styles. The native file selector remains keyboard accessible and follows the same presentation; actions no longer use raw browser styling. Labels, size checks and loading contracts are unchanged. Users browser qualification covers rendering and the App avatar lifecycle with a mocked API. No storage or API change.
+
+
+FR : les composants partagés restent strictement identiques dans les trois scopes. Le correctif de présentation s'applique donc aux trois hôtes, sans relâcher le test de parité. Les styles de formulaire de chaque hôte restent prioritaires pour les actions ; les composants conservent leurs coins arrondis et leur focus visible.
+
+EN: shared components remain strictly identical in all three scopes. The presentation fix therefore applies to all three hosts without relaxing the parity test. Each host's form styling remains the basis for actions, with rounded corners and visible focus retained by the components.
