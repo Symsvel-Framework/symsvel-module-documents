@@ -99,9 +99,11 @@
     <p role={previewState === 'previewFailed' ? 'alert' : 'status'}>{t(previewState === 'ready' ? 'previewFailed' : previewState)}</p>
   {/if}
   {#if onDownload}
-    <button type="button" disabled={downloading} onclick={download}>
-      {downloading ? t('downloading') : t('download')}
-    </button>
+    <div class="form document-download">
+      <button type="button" disabled={downloading} onclick={download}>
+        {downloading ? t('downloading') : t('download')}
+      </button>
+    </div>
   {/if}
   {#if downloadFailed}
     <p role="alert">{t('downloadFailed')}</p>
@@ -109,6 +111,8 @@
 </section>
 
 <style>
+  .document-download { margin-top: 0; }
+  .document-download button { justify-self: start; }
   img { max-width: 100%; max-height: 70vh; object-fit: contain; }
   iframe { width: 100%; min-height: 24rem; border: 0; }
 </style>

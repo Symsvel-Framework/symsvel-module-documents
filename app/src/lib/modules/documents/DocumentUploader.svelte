@@ -48,7 +48,7 @@
   }
 </script>
 
-<div aria-busy={busy}>
+<div class="form document-upload" aria-busy={busy}>
   <label>
     {t('choose')}
     <input bind:this={input} type="file" {accept} disabled={disabled || busy} onchange={choose} />
@@ -60,3 +60,13 @@
     <p role={message === 'uploaded' ? 'status' : 'alert'}>{t(message)}</p>
   {/if}
 </div>
+
+<style>
+  .document-upload { margin-top: 0; min-width: 0; }
+  label { display: grid; gap: 8px; min-width: 0; }
+  input[type='file'] { margin: 0; padding: 8px; min-width: 0; }
+  input::file-selector-button { font: inherit; font-weight: 650; color: #1e293b; background: #f3f5f8; border: 1px solid #ccd4df; border-radius: 8px; padding: 8px 12px; margin-inline-end: 10px; cursor: pointer; }
+  input:disabled::file-selector-button { opacity: .55; cursor: not-allowed; }
+  button { justify-self: start; margin-top: 0; }
+  p { margin: 0; }
+</style>

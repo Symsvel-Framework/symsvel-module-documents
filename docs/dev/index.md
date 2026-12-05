@@ -75,3 +75,10 @@ EN: Back #635 qualification uses actual Auth tokens, Chromium, BO components, fi
 FR : `symsvel_documents` et `symsvel_document_deletions` sont déclarées dans `tables` et `manualTables`. Elles restent exclusivement possédées par Documents et maintenues par ses migrations Schema versionnées. Tooling dev `0b753cb` (ou ultérieur intégrant ce contrat) les exclut de la génération ORM ; ne pas utiliser le diff Doctrine global ni une ancienne version de Tooling. Les clés étrangères et les procédures de sauvegarde/retrait restent applicables. Aucune modification du schéma ni des reçus existants. La CI vérifie les déclarations exactes.
 
 EN: `symsvel_documents` and `symsvel_document_deletions` are declared in both `tables` and `manualTables`. They remain exclusively owned by Documents and maintained through its versioned Schema migrations. Tooling dev `0b753cb` (or later including this contract) excludes them from ORM generation; do not use global Doctrine diff or older Tooling. Foreign-key, backup and removal protections remain applicable. No schema or existing receipt change. CI checks the exact declarations.
+
+
+## Contrôles de documents App / App document controls (05/12/2026)
+
+FR : DocumentUploader et DocumentViewer (App) réutilisent les styles de formulaire natifs de l'hôte pour leurs actions. Le sélecteur de fichiers natif reste accessible au clavier et adopte une présentation cohérente ; les actions ne prennent plus l'apparence HTML brute. Les libellés, les contrôles de taille et les contrats de chargement restent identiques. La qualification navigateur Users couvre le rendu et le cycle avatar réel côté App avec API simulée. Aucun changement de stockage ou d'API.
+
+EN: App DocumentUploader and DocumentViewer reuse the host's native form action styles. The native file selector remains keyboard accessible and follows the same presentation; actions no longer use raw browser styling. Labels, size checks and loading contracts are unchanged. Users browser qualification covers rendering and the App avatar lifecycle with a mocked API. No storage or API change.
