@@ -4,8 +4,48 @@ declare(strict_types=1);
 
 namespace SymSvel\Module\Documents;
 
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 use Symfony\Component\HttpKernel\Bundle\AbstractBundle;
+use SymSvel\Module\Documents\Http\DocumentResponseFactory;
+use SymSvel\Module\Documents\Http\DocumentErrorTranslator;
+use SymSvel\Module\Documents\Persistence\DocumentRepository;
+use SymSvel\Module\Documents\Recovery\DocumentRecovery;
+use SymSvel\Module\Documents\Storage\LocalStorageOperator;
+use SymSvel\Module\Documents\Storage\StorageOperatorInterface;
+use SymSvel\Module\Documents\Storage\StoragePathResolver;
+use SymSvel\Module\Documents\Storage\StorageUrlResolver;
+use SymSvel\Module\Documents\Upload\UploadPreparer;
 
 final class DocumentsBundle extends AbstractBundle
 {
+    public function prependExtension(ContainerConfigurator $container, ContainerBuilder $builder): void
+    {
+        $container->extension('framework', [
+            'translator' => ['paths' => [__DIR__.'/translations']],
+        ]);
+    }
+
+    public function loadExtension(array $config, ContainerConfigurator $container, ContainerBuilder $builder): void
+    {
+        $builder->register(DocumentRepository::class)->setAutowired(true);
+        $builder->register(StoragePathResolver::class);
+        $builder->register(LocalStorageOperator::class)->setAutowired(true)
+            ->setArgument('$root', '%env(STORAGE_ROOT)%');
+        $builder->setAlias(StorageOperatorInterface::class, LocalStorageOperator::class);
+        // Empty or absent public URL selects the configured backend origin.
+        foreach (['STORAGE_PUBLIC_URL', 'SYMSVEL_BACK_ORIGIN'] as $name) {
+            if (!$builder->hasParameter('env('.$name.')')) {
+                $builder->setParameter('env('.$name.')', '');
+            }
+        }
+        $builder->register(StorageUrlResolver::class)->setAutowired(true)
+            ->setArgument('$publicBaseUrl', '%env(STORAGE_PUBLIC_URL)%')
+            ->setArgument('$backendOrigin', '%env(SYMSVEL_BACK_ORIGIN)%');
+        $builder->register(UploadPreparer::class);
+        $builder->register(DocumentService::class)->setAutowired(true);
+        $builder->register(DocumentResponseFactory::class)->setAutowired(true);
+        $builder->register(DocumentErrorTranslator::class)->setAutowired(true);
+        $builder->register(DocumentRecovery::class)->setAutowired(true);
+    }
 }

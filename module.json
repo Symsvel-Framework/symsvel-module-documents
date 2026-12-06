@@ -2,16 +2,24 @@
     "schema": 1,
     "name": "Documents",
     "dependencies": {},
-    "tables": [],
+    "tables": [
+        "symsvel_documents",
+        "symsvel_document_deletions"
+    ],
     "components": {
         "back": "back",
         "bo": "bo",
-        "app": "app"
+        "app": "app",
+        "front": "front"
     },
     "documentation": {
         "dev": "docs/dev",
         "admin": "docs/admin",
         "user": "docs/user"
     },
-    "extensions": []
+    "extensions": [],
+    "manualTables": [
+        "symsvel_documents",
+        "symsvel_document_deletions"
+    ]
 }

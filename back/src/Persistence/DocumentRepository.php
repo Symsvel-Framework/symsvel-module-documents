@@ -1,0 +1,295 @@
+<?php
+
+declare(strict_types=1);
+
+namespace SymSvel\Module\Documents\Persistence;
+
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\ParameterType;
+use Doctrine\DBAL\Types\Types;
+use SymSvel\Module\Documents\Document;
+use SymSvel\Module\Documents\DocumentVisibility;
+use SymSvel\Module\Documents\Recovery\DeletionIntent;
+use SymSvel\Module\Documents\Storage\StoragePathResolver;
+
+/** @internal Metadata persistence only; no authorization or filesystem mutation. */
+final class DocumentRepository
+{
+    private const TABLE = 'symsvel_documents';
+    private const DELETIONS = 'symsvel_document_deletions';
+
+    public function __construct(private readonly Connection $connection)
+    {
+    }
+
+    public function insert(Document $document): void
+    {
+        $this->persist($document, 'ready');
+    }
+
+    public function assertIndependentWrite(): void
+    {
+        if (!$this->connection->isAutoCommit() || $this->connection->isTransactionActive()) {
+            throw new \RuntimeException('documents.lifecycle.active_transaction');
+        }
+    }
+
+    public function reserve(Document $document): void
+    {
+        $this->assertIndependentWrite();
+        $this->persist($document, 'pending');
+    }
+
+    public function markReady(string $id): void
+    {
+        $this->assertIndependentWrite();
+        if (1 !== $this->connection->update(self::TABLE, ['state' => 'ready'], ['id' => $id, 'state' => 'pending'])) {
+            throw new \RuntimeException('documents.lifecycle.incomplete');
+        }
+    }
+
+    private function persist(Document $document, string $state): void
+    {
+        $this->connection->insert(self::TABLE, [
+            'id' => $document->id,
+            'original_name' => $document->originalName,
+            'storage_key' => $document->storageKey,
+            'storage_identity' => $document->storageIdentity(),
+            'mime_type' => $document->mimeType,
+            'size' => $document->size,
+            'sha256' => $document->sha256,
+            'visibility' => $document->visibility->value,
+            'created_at' => $document->createdAt,
+            'state' => $state,
+        ], [
+            'size' => Types::BIGINT,
+            'created_at' => Types::DATETIME_IMMUTABLE,
+        ]);
+    }
+
+    public function find(string $id): ?Document
+    {
+        return $this->findByState($id, 'ready');
+    }
+
+    public function findPending(string $id): ?Document
+    {
+        return $this->findByState($id, 'pending');
+    }
+
+    private function findByState(string $id, string $state): ?Document
+    {
+        if (1 !== preg_match('/\A[0-9a-f]{32}\z/D', $id)) {
+            throw new \InvalidArgumentException('documents.metadata.invalid');
+        }
+
+        $row = $this->connection->fetchAssociative(
+            'SELECT * FROM '.self::TABLE.' WHERE id = ? AND state = ?',
+            [$id, $state],
+            [ParameterType::STRING, ParameterType::STRING],
+        );
+        if (false === $row) {
+            return null;
+        }
+
+        try {
+            $size = filter_var($row['size'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+            $date = \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', (string) $row['created_at'], new \DateTimeZone('UTC'));
+            if (false === $size || false === $date || $date->format('Y-m-d H:i:s') !== $row['created_at']) {
+                throw new \UnexpectedValueException('documents.metadata.corrupt');
+            }
+            $document = new Document(
+                (string) $row['id'],
+                (string) $row['original_name'],
+                (string) $row['storage_key'],
+                (string) $row['mime_type'],
+                $size,
+                (string) $row['sha256'],
+                DocumentVisibility::from((string) $row['visibility']),
+                $date,
+            );
+            if (!hash_equals($document->storageIdentity(), (string) $row['storage_identity'])) {
+                throw new \UnexpectedValueException('documents.metadata.corrupt');
+            }
+
+            return $document;
+        } catch (\InvalidArgumentException | \ValueError $exception) {
+            throw new \UnexpectedValueException('documents.metadata.corrupt', 0, $exception);
+        }
+    }
+
+    /**
+     * Remove ready metadata and record durable deletion intent in one DB
+     * transaction. Foreign-key restrictions must succeed before disk mutation.
+     */
+    public function requestDeletion(string $id): ?Document
+    {
+        $this->assertIndependentWrite();
+
+        return $this->connection->transactional(function () use ($id): ?Document {
+            $document = $this->find($id);
+            if (null === $document) {
+                if (false !== $this->connection->fetchOne('SELECT id FROM '.self::DELETIONS.' WHERE id = ?', [$id])) {
+                    throw new \RuntimeException('documents.lifecycle.deletion_incomplete');
+                }
+
+                return null;
+            }
+
+            $this->connection->insert(self::DELETIONS, [
+                'id' => $document->id,
+                'storage_key' => $document->storageKey,
+                'storage_identity' => $document->storageIdentity(),
+                'visibility' => $document->visibility->value,
+                'created_at' => new \DateTimeImmutable('now', new \DateTimeZone('UTC')),
+            ], ['created_at' => Types::DATETIME_IMMUTABLE]);
+
+            if (1 !== $this->connection->delete(self::TABLE, ['id' => $id, 'state' => 'ready'])) {
+                throw new \RuntimeException('documents.lifecycle.deletion_incomplete');
+            }
+
+            return $document;
+        });
+    }
+
+    /** @return list<string> */
+    public function pendingIds(int $limit = 100, ?string $after = null): array
+    {
+        return $this->recoveryIds(self::TABLE, $limit, $after, true);
+    }
+
+    /** @return list<string> */
+    public function deletionIds(int $limit = 100, ?string $after = null): array
+    {
+        return $this->recoveryIds(self::DELETIONS, $limit, $after, false);
+    }
+
+    /** @return list<string> */
+    private function recoveryIds(string $table, int $limit, ?string $after, bool $pending): array
+    {
+        if ($limit < 1 || $limit > 1000 || (null !== $after && 1 !== preg_match('/\A[0-9a-f]{32}\z/D', $after))) {
+            throw new \InvalidArgumentException('documents.lifecycle.invalid_recovery_query');
+        }
+        $query = $this->connection->createQueryBuilder()->select('id')->from($table)->orderBy('id', 'ASC')->setMaxResults($limit);
+        if ($pending) {
+            $query->andWhere('state = :state')->setParameter('state', 'pending');
+        }
+        if (null !== $after) {
+            $query->andWhere('id > :after')->setParameter('after', $after);
+        }
+
+        return $query->executeQuery()->fetchFirstColumn();
+    }
+
+    /**
+     * Maintenance only: locate an entry in a caller-reserved single-document
+     * folder, including pending and deletion evidence. Never infer absence of
+     * bytes from absence of metadata. Not a business listing or access grant.
+     *
+     * @return array{phase: 'pending'|'ready'|'deletion', record: Document|DeletionIntent}|null
+     */
+    public function findExclusiveFolderEntry(string $folder): ?array
+    {
+        $prefix = (new StoragePathResolver())->validateKey($folder).'/';
+        // Escape SQL wildcards; detect case variants consistently on all
+        // supported engines, then require the exact canonical byte spelling.
+        $pattern = strtr(strtolower($prefix), ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
+        $entries = [];
+        foreach ([self::TABLE, self::DELETIONS] as $table) {
+            $query = $this->connection->createQueryBuilder()
+                ->select('id', 'storage_key')
+                ->from($table)
+                ->where("LOWER(storage_key) LIKE :prefix ESCAPE '!'")
+                ->setParameter('prefix', $pattern)
+                ->setMaxResults(2);
+            if ($table === self::TABLE) {
+                $query->addSelect('state');
+            }
+            foreach ($query->executeQuery()->fetchAllAssociative() as $row) {
+                $key = (string) $row['storage_key'];
+                $id = (string) $row['id'];
+                // A descendant, case collision, unexpected filename, or more
+                // than one candidate is ambiguous; preserve everything.
+                if ($entries !== [] || !str_starts_with($key, $prefix)
+                    || 1 !== preg_match('/\A[0-9a-f]{32}\z/D', $id)
+                    || 1 !== preg_match('/\A'.preg_quote($id, '/').'\.[a-z0-9]{1,12}\z/D', substr($key, strlen($prefix)))) {
+                    throw new \RuntimeException('documents.lifecycle.recovery_conflict');
+                }
+                $phase = $table === self::DELETIONS ? 'deletion' : $row['state'];
+                $record = match ($phase) {
+                    'pending' => $this->findPending($id),
+                    'ready' => $this->find($id),
+                    'deletion' => $this->findDeletion($id),
+                    default => throw new \RuntimeException('documents.lifecycle.recovery_conflict'),
+                };
+                if ($record === null || $record->storageKey !== $key) {
+                    throw new \RuntimeException('documents.lifecycle.recovery_conflict');
+                }
+                $entries[] = ['phase' => $phase, 'record' => $record];
+            }
+        }
+
+        return $entries[0] ?? null;
+    }
+
+    public function findDeletion(string $id): ?DeletionIntent
+    {
+        if (1 !== preg_match('/\A[0-9a-f]{32}\z/D', $id)) {
+            throw new \InvalidArgumentException('documents.metadata.invalid');
+        }
+        $row = $this->connection->fetchAssociative('SELECT * FROM '.self::DELETIONS.' WHERE id = ?', [$id]);
+        if (false === $row) {
+            return null;
+        }
+        try {
+            return new DeletionIntent(
+                (string) $row['id'],
+                (string) $row['storage_key'],
+                DocumentVisibility::from((string) $row['visibility']),
+                (string) $row['storage_identity'],
+            );
+        } catch (\InvalidArgumentException | \ValueError $exception) {
+            throw new \UnexpectedValueException('documents.metadata.corrupt', 0, $exception);
+        }
+    }
+
+    public function assertNoLiveDeletionTarget(DeletionIntent $intent): void
+    {
+        if (false !== $this->connection->fetchOne(
+            'SELECT id FROM '.self::TABLE.' WHERE id = ? OR storage_identity = ?',
+            [$intent->id, $intent->storageIdentity],
+        )) {
+            throw new \RuntimeException('documents.lifecycle.recovery_conflict');
+        }
+    }
+
+    public function discardPending(Document $document): void
+    {
+        $this->assertIndependentWrite();
+        if (1 !== $this->connection->delete(self::TABLE, [
+            'id' => $document->id,
+            'storage_identity' => $document->storageIdentity(),
+            'state' => 'pending',
+        ])) {
+            throw new \RuntimeException('documents.lifecycle.incomplete');
+        }
+    }
+
+    public function completeDeletion(Document $document): void
+    {
+        $this->completeDeletionIntent(new DeletionIntent(
+            $document->id, $document->storageKey, $document->visibility, $document->storageIdentity(),
+        ));
+    }
+
+    public function completeDeletionIntent(DeletionIntent $intent): void
+    {
+        $this->assertIndependentWrite();
+        if (1 !== $this->connection->delete(self::DELETIONS, [
+            'id' => $intent->id,
+            'storage_identity' => $intent->storageIdentity,
+        ])) {
+            throw new \RuntimeException('documents.lifecycle.deletion_incomplete');
+        }
+    }
+}

@@ -8,5 +8,112 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'
+          extensions: pdo_sqlite, intl, fileinfo, pcntl, posix
       - run: composer install --no-interaction --prefer-dist
       - run: composer qa
+      - run: php tests/recipe-contract.php
+      - name: Qualify native storage with distinct Linux accounts
+        run: |
+          if ! command -v setfacl >/dev/null 2>&1 || ! command -v getfacl >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y acl
+          fi
+          bash back/tests/Fixtures/check-storage-identities.sh
+
+  svelte-integration:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        scope: [bo, app, front]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Symsvel-Framework/symsvel-${{ matrix.scope }}
+          ref: dev
+          path: assembled
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: assembled/package-lock.json
+      - run: node --test tests/svelte/catalogues.test.mjs
+      - name: Assemble module like Tooling
+        env:
+          SCOPE: ${{ matrix.scope }}
+        run: |
+          mkdir -p assembled/src/lib/modules/documents assembled/src/lib/translations/documents
+          cp "$SCOPE"/src/lib/modules/documents/* assembled/src/lib/modules/documents/
+          cp "$SCOPE"/src/lib/translations/*.ts assembled/src/lib/translations/documents/
+          cp tests/svelte/documents.svelte.spec.ts assembled/src/lib/modules/documents/
+      - run: npm ci --no-audit --no-fund
+        working-directory: assembled
+      - run: npm run check
+        working-directory: assembled
+      - run: npx --no-install eslint src/lib/modules/documents/preview.ts
+        working-directory: assembled
+      - run: npx playwright install --with-deps chromium
+        working-directory: assembled
+      - run: npm run test:unit -- --run src/lib/modules/documents/documents.svelte.spec.ts
+        working-directory: assembled
+      - run: npm run build
+        working-directory: assembled
+        env:
+          PUBLIC_API_URL: https://api.example.test
+
+  database-matrix:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [postgres, mysql, mariadb]
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: symsvel_ci
+          POSTGRES_PASSWORD: symsvel_ci_only
+          POSTGRES_DB: symsvel_documents_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U symsvel_ci -d symsvel_documents_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: symsvel_ci_only
+          MYSQL_DATABASE: symsvel_documents_ci
+          MYSQL_USER: symsvel_ci
+          MYSQL_PASSWORD: symsvel_ci_only
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -psymsvel_ci_only"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      mariadb:
+        image: mariadb:11.8
+        env:
+          MARIADB_ROOT_PASSWORD: symsvel_ci_only
+          MARIADB_DATABASE: symsvel_documents_ci
+          MARIADB_USER: symsvel_ci
+          MARIADB_PASSWORD: symsvel_ci_only
+        ports:
+          - 3307:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_sqlite, pdo_pgsql, pdo_mysql, intl, fileinfo, pcntl, posix
+          coverage: none
+      - run: composer install --no-interaction --prefer-dist
+      - name: Execute real database integration suite
+        env:
+          SYMSVEL_DOCUMENTS_TEST_ENGINE: ${{ matrix.engine }}
+          SYMSVEL_DOCUMENTS_TEST_PASSWORD: symsvel_ci_only
+        run: vendor/bin/phpunit -c back/phpunit.xml.dist --testsuite Integration
