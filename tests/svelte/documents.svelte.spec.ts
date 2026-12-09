@@ -96,6 +96,16 @@ describe('Document viewer', () => {
     }
   });
 
+  it('renders image selection cards with private thumbnails, never document previews', async () => {
+    const loadPrivatePreview = vi.fn(async () => makeBlob());
+    render(DocumentSelector,{documents:[image,{...item,id:'pdf',mimeType:'application/pdf'}],maxPreviewBytes:1024,loadPrivatePreview,onSelect:vi.fn()});
+    await expect.element(page.getByRole('img',{name:image.originalName})).toBeVisible();
+    expect(loadPrivatePreview).toHaveBeenCalledOnce();
+    expect(document.querySelector('iframe')).toBeNull();
+    expect(document.querySelectorAll('.document-cards li')).toHaveLength(2);
+    expect(document.querySelector('.document-action')?.classList.contains('bo-button')).toBe(true);
+  });
+
   it('uses direct HTTP for public images without calling a private loader', async () => {
     const loadPrivatePreview = vi.fn(async () => makeBlob());
     const url = 'https://example.test/public.png';

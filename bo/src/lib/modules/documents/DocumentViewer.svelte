@@ -9,7 +9,8 @@
     publicUrl,
     maxPreviewBytes,
     loadPrivatePreview,
-    onDownload
+    onDownload,
+    thumbnail = false
   }: {
     document: DocumentItem;
     language?: string | null;
@@ -17,6 +18,7 @@
     maxPreviewBytes: number;
     loadPrivatePreview?: (document: DocumentItem, signal: AbortSignal) => Promise<Blob>;
     onDownload?: (document: DocumentItem) => Promise<void>;
+    thumbnail?: boolean;
   } = $props();
 
   type PreviewState = 'previewLoading' | 'previewFailed' | 'previewUnavailable' | 'previewTooLarge' | 'ready';
@@ -26,6 +28,18 @@
   let downloading = $state(false);
   let downloadFailed = $state(false);
   const t = $derived(documentText(language));
+  let container=$state<HTMLElement>();
+  let visible=$state(false);
+  $effect(()=>{
+    const node=container;
+    if(!thumbnail||!node||visible)return;
+    if(typeof IntersectionObserver==='undefined'){visible=true;return;}
+    const observer=new IntersectionObserver(entries=>{
+      if(entries.some(entry=>entry.isIntersecting)){visible=true;observer.disconnect();}
+    });
+    observer.observe(node);
+    return ()=>observer.disconnect();
+  });
 
   $effect(() => {
     const current = item;
@@ -42,6 +56,10 @@
       previewState = 'previewUnavailable';
     } else if (!Number.isSafeInteger(limit) || limit < 1 || !Number.isSafeInteger(current.size) || current.size < 0 || current.size > limit) {
       previewState = 'previewTooLarge';
+    } else if (thumbnail && supported !== 'image') {
+      previewState = 'previewUnavailable';
+    } else if (thumbnail && !visible) {
+      previewState = 'previewLoading';
     } else if (current.visibility === 'public') {
       const resolvedUrl = safePublicUrl(direct);
       url = resolvedUrl;
@@ -87,8 +105,8 @@
   }
 </script>
 
-<section aria-label={t('previewTitle')} aria-busy={previewState === 'previewLoading'}>
-  <p>{item.originalName}</p>
+<section bind:this={container} class:thumbnail aria-label={t('previewTitle')} aria-busy={previewState === 'previewLoading'}>
+  {#if !thumbnail}<p>{item.originalName}</p>{/if}
   {#if previewState === 'ready' && url}
     {#if kind === 'image'}
       <img src={url} alt={item.originalName} referrerpolicy="no-referrer" onerror={() => { previewState = 'previewFailed'; }} />
@@ -100,7 +118,7 @@
   {/if}
   {#if onDownload}
     <div class="form document-download">
-      <button type="button" disabled={downloading} onclick={download}>
+      <button class="bo-button" type="button" disabled={downloading} onclick={download}>
         {downloading ? t('downloading') : t('download')}
       </button>
     </div>
@@ -111,6 +129,9 @@
 </section>
 
 <style>
+  .thumbnail { aspect-ratio: 4 / 3; display:grid; place-items:center; min-width:0; overflow:hidden; border-radius:8px; background:var(--bo-surface-muted, color-mix(in srgb,currentColor 7%,transparent)); }
+  .thumbnail img { width:100%; height:100%; max-height:100%; object-fit:contain; }
+  .thumbnail p { font-size:.85em; padding:.5rem; text-align:center; }
   .document-download { margin-top: 0; }
   .document-download button { justify-self: start; border-radius: 9px; font: inherit; }
   .document-download button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
