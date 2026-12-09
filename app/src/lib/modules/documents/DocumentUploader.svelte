@@ -53,7 +53,7 @@
     {t('choose')}
     <input bind:this={input} type="file" {accept} disabled={disabled || busy} onchange={choose} />
   </label>
-  <button type="button" disabled={disabled || busy || !file || file.size > maxBytes} onclick={upload}>
+  <button class="bo-button" type="button" disabled={disabled || busy || !file || file.size > maxBytes} onclick={upload}>
     {busy ? t('uploading') : t('upload')}
   </button>
   {#if message}
@@ -65,7 +65,7 @@
   .document-upload { margin-top: 0; min-width: 0; }
   label { display: grid; gap: 8px; min-width: 0; }
   input[type='file'] { margin: 0; padding: 8px; min-width: 0; }
-  input::file-selector-button { font: inherit; font-weight: 650; color: #1e293b; background: #f3f5f8; border: 1px solid #ccd4df; border-radius: 8px; padding: 8px 12px; margin-inline-end: 10px; cursor: pointer; }
+  input::file-selector-button { font: inherit; font-weight: 650; color: var(--bo-text,#1e293b); background: var(--bo-surface-muted,#f3f5f8); border: 1px solid var(--bo-border,#ccd4df); border-radius: 8px; padding: 8px 12px; margin-inline-end: 10px; cursor: pointer; }
   input:disabled::file-selector-button { opacity: .55; cursor: not-allowed; }
   button { justify-self: start; margin-top: 0; border-radius: 9px; font: inherit; }
   button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }

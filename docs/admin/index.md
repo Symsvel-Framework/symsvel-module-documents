@@ -29,3 +29,6 @@ On failure, do not bypass permissions or blindly retry an operation with an unce
 Technical storage administration and recovery of interrupted operations belong to the project operator, not a generic BO screen. There is no automatic orphan purge.
 
 Status: module under qualification before distribution.
+
+
+FR : DocumentSelector présente les documents en cartes, avec miniature facultative si le consommateur fournit loadPrivatePreview et maxPreviewBytes. DocumentViewer thumbnail limite le rendu aux images, attend l'intersection avec la fenêtre avant lecture privée et conserve les validations et la révocation des blobs. Les PDF et autres fichiers du sélecteur restent des cartes sans aperçu. Les actions partagées utilisent les classes natives BO lorsqu'elles existent et des styles de repli portables pour App/Front ; parité des sources conservée. EN: DocumentSelector displays document cards with optional thumbnails when the consumer provides loadPrivatePreview and maxPreviewBytes. DocumentViewer thumbnail is image-only, waits for viewport intersection before private loading and retains blob validation and revocation. PDFs and other selector files remain cards without previews. Shared actions use native BO classes where available and portable App/Front fallback styles; source parity is preserved.
