@@ -78,14 +78,14 @@ final class ImageWorkerGenerationTest extends TestCase
                 [ImageUsage::Cover, false, 1],
             ] as [$usage,$confirmed,$limit]) {
                 $workspace = ImageWorkerWorkspace::stage($this->root, $source, $policy->maxBytes);
-                $this->reject(fn () => $this->run($workspace,$source,$policy,$usage,$confirmed,$limit), 'documents.upload.image_worker_failed');
+                $this->reject(fn () => $this->runWorker($workspace,$source,$policy,$usage,$confirmed,$limit), 'documents.upload.image_worker_failed');
                 self::assertSame(['.','..','source.bin'], scandir($workspace->directory()));
                 $workspace->cleanup();
             }
 
             $workspace = ImageWorkerWorkspace::stage($this->root, $source, $policy->maxBytes);
             (new ImageProcessingLock($this->root))->run(function () use ($workspace,$source,$policy): void {
-                $this->reject(fn () => $this->run($workspace,$source,$policy,ImageUsage::Cover,false,1048576), 'documents.upload.image_processing_busy');
+                $this->reject(fn () => $this->runWorker($workspace,$source,$policy,ImageUsage::Cover,false,1048576), 'documents.upload.image_processing_busy');
             });
             self::assertSame(['.','..','source.bin'], scandir($workspace->directory()));
             $workspace->cleanup();
@@ -99,7 +99,7 @@ final class ImageWorkerGenerationTest extends TestCase
     private function qualify(PreparedUpload $source, ImagePolicy $policy, ImageUsage $usage, array $expectedSlots, bool $confirmed): void
     {
         $workspace = ImageWorkerWorkspace::stage($this->root, $source, $policy->maxBytes);
-        $this->run($workspace,$source,$policy,$usage,$confirmed,1048576);
+        $this->runWorker($workspace,$source,$policy,$usage,$confirmed,1048576);
         $reportPath = $workspace->directory().'/qa-result.json';
         $json = file_get_contents($reportPath, false, null, 0, 4097);
         self::assertIsString($json);
@@ -145,7 +145,7 @@ final class ImageWorkerGenerationTest extends TestCase
         }
     }
 
-    private function run(ImageWorkerWorkspace $workspace, PreparedUpload $source, ImagePolicy $policy, ImageUsage $usage, bool $confirmed, int $limit): void
+    private function runWorker(ImageWorkerWorkspace $workspace, PreparedUpload $source, ImagePolicy $policy, ImageUsage $usage, bool $confirmed, int $limit): void
     {
         $supervisor = new ImageWorkerSupervisor(PHP_BINARY, dirname(__DIR__).'/Fixtures/image-worker-generation.php', 30);
         $supervisor->run([$this->root,$workspace->directory(),ImagePolicyCodec::encode($policy),$usage->value,$confirmed?'1':'0',$source->sha256,(string)$limit]);
