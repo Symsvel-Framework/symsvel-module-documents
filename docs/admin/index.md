@@ -59,3 +59,6 @@ EN: preliminary PNG, GIF and WebP animation detection, without transformation or
 
 FR : les limites éditables de dimensions et de poids ne garantissent pas qu’une image puisse être traitée sur un hôte donné. Un budget technique indépendant de pixels et de mémoire est en cours de qualification ; les plafonds définitifs ne sont pas encore fixés. Aucun changement des imports existants.
 EN: editable dimension and weight limits do not guarantee that an image can be processed on a particular host. Independent technical pixel and memory budgets are being qualified; final ceilings are not yet set. Existing uploads remain unchanged.
+
+FR : banc de qualification GD isolé sous Linux ajouté à la CI pour mesurer les ressources consommées. Ses plafonds ne sont pas ceux des installations en production ; aucun changement d’import ni de prérequis serveur.
+EN: an isolated Linux GD resource qualification bench is added to CI. Its limits are not production defaults; no upload or server prerequisite changes.
