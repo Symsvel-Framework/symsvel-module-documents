@@ -16,11 +16,11 @@ final class ImageAnimationProbe
 {
     public function inspect(PreparedUpload $upload): ImageAnimation
     {
-        if (!in_array($upload->mimeType, ['image/png', 'image/gif', 'image/webp'], true)) {
-            return ImageAnimation::Indeterminate;
-        }
         $stream = $upload->stream();
         try {
+            if (!in_array($upload->mimeType, ['image/png', 'image/gif', 'image/webp'], true)) {
+                return ImageAnimation::Indeterminate;
+            }
             $cursor = new ImageContainerCursor($stream, $upload->size);
             return match ($upload->mimeType) {
                 'image/png' => $this->png($cursor),

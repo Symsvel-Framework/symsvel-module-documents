@@ -82,6 +82,28 @@ final class ImageAnimationProbeTest extends TestCase
         }
     }
 
+    public function testUnsupportedMimeRewindsAnAlreadyReadStreamWithoutChangingBytes(): void
+    {
+        foreach (['image/jpeg', 'image/avif', 'image/svg+xml'] as $mime) {
+            $bytes = 'unqualified';
+            $stream = tmpfile();
+            fwrite($stream, $bytes);
+            fflush($stream);
+            $upload = new PreparedUpload($stream, 'fixture', $mime, 'bin', strlen($bytes), hash('sha256', $bytes));
+            try {
+                self::assertSame(0, fseek($stream, 4));
+                self::assertSame(4, ftell($stream));
+                self::assertSame(ImageAnimation::Indeterminate, (new ImageAnimationProbe())->inspect($upload));
+                self::assertSame(0, ftell($stream));
+                self::assertSame($bytes, stream_get_contents($stream));
+                self::assertSame(ImageAnimation::Indeterminate, (new ImageAnimationProbe())->inspect($upload));
+                self::assertSame(0, ftell($stream));
+            } finally {
+                $upload->close();
+            }
+        }
+    }
+
     public function testAmbiguousGifApplicationExtensionCannotCertifyStill(): void
     {
         $gif = base64_decode(self::GIF, true);
