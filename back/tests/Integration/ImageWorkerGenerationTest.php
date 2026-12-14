@@ -100,34 +100,11 @@ final class ImageWorkerGenerationTest extends TestCase
     {
         $workspace = ImageWorkerWorkspace::stage($this->root, $source, $policy->maxBytes);
         $this->runWorker($workspace,$source,$policy,$usage,$confirmed,1048576);
-        $reportPath = $workspace->directory().'/qa-result.json';
-        $json = file_get_contents($reportPath, false, null, 0, 4097);
-        self::assertIsString($json);
-        self::assertLessThanOrEqual(4096, strlen($json));
-        $report = json_decode($json, true, 8, JSON_THROW_ON_ERROR);
         // Independent expected plan from known, synthetic source geometry.
         $expected = ImageImportPlan::forImage($policy, 3840, 960, $source->size, usage:$usage);
-        self::assertSame($usage->value, $report['usage']);
-        self::assertSame($expected->variants, $report['variants']);
-        self::assertSame($expected->insufficient, $report['insufficient']);
-        self::assertSame($expectedSlots, array_keys($report['outputs']));
-        $files = ['.','..','source.bin','qa-result.json'];
-        foreach ($expectedSlots as $slot) {
-            $files[] = $slot.'.bin';
-        }
-        sort($files, SORT_STRING);
-        self::assertSame($files, scandir($workspace->directory()));
-        $collected = [];
+        $collected = $workspace->collectResult($source, $policy, $expected, $confirmed, 1048576);
         try {
-            foreach ($report['outputs'] as $slot => $metadata) {
-                self::assertSame('image/png',$metadata['mime']);
-                $collected[$slot] = $workspace->collect($slot,$metadata['size'],$metadata['sha256'],new UploadPolicy(1048576,['image/png'=>'png']));
-            }
-            // QA report is not an allowed production workspace node. Remove
-            // this test-only file after confirmed child exit, then use native
-            // explicit cleanup for the source and variant slots.
-            self::assertSame($source->sha256,hash_file('sha256',$workspace->sourcePath()));
-            self::assertTrue(unlink($reportPath));
+            self::assertSame($expectedSlots, array_keys($collected));
             $workspace->cleanup();
             foreach ($collected as $slot => $output) {
                 $bytes = stream_get_contents($output->stream());

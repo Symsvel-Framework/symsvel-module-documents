@@ -98,3 +98,6 @@ EN: the Image formats panel now separates shared import limits, maximum cover-im
 
 FR : qualification de bout en bout en CI Linux des profils galerie et couverture dans un processus de génération distinct. Aucun changement de comportement des imports ni publication activée.
 EN: end-to-end Linux CI qualification of gallery and cover profiles in a separate generation process. No change to upload behavior or enabled publication.
+
+FR : le banc de génération contrôle maintenant un manifeste complet de tâche avant collecte des images ; un résultat partiel ou incohérent ne constitue jamais une génération réussie. Imports inchangés.
+EN: generation bench now checks a complete job manifest before collecting images; partial or inconsistent results never constitute successful generation. Uploads unchanged.

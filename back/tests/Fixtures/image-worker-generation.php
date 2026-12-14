@@ -9,6 +9,8 @@ use SymSvel\Module\Documents\Image\ImagePolicyCodec;
 use SymSvel\Module\Documents\Image\ImageProcessingLock;
 use SymSvel\Module\Documents\Image\ImageUsage;
 use SymSvel\Module\Documents\Image\ImageWorkerSupervisor;
+use SymSvel\Module\Documents\Image\ImageWorkerManifest;
+use SymSvel\Module\Documents\Image\ImageWorkerWorkspace;
 use SymSvel\Module\Documents\Image\LinuxImageWorkerLimits;
 use SymSvel\Module\Documents\Upload\UploadPreparer;
 use SymSvel\Module\Documents\UploadPolicy;
@@ -58,12 +60,7 @@ try {
                 (int) $outputLimit, $confirmation === '1', usage: ImageUsage::from($usage),
             );
             try {
-                $report = [
-                    'usage'=>$result['plan']->usage->value,
-                    'variants'=>$result['plan']->variants,
-                    'insufficient'=>$result['plan']->insufficient,
-                    'outputs'=>[],
-                ];
+                $metadata = [];
                 foreach ($result['outputs'] as $preset => $output) {
                     $path = $directory.'/'.$preset.'.bin';
                     $file = fopen($path, 'xb');
@@ -78,15 +75,10 @@ try {
                     } finally {
                         fclose($file);
                     }
-                    $report['outputs'][$preset] = ['size'=>$output->size, 'sha256'=>$output->sha256, 'mime'=>$output->mimeType];
+                    $metadata[$preset] = ['size'=>$output->size, 'sha256'=>$output->sha256, 'mime'=>$output->mimeType];
                 }
-                // Synthetic report for this qualification only. The future
-                // runtime protocol must validate the complete manifest.
-                $json = json_encode($report, JSON_THROW_ON_ERROR);
-                if (strlen($json) > 4096) {
-                    throw new RuntimeException('QA report exceeds bound');
-                }
-                $file = fopen($directory.'/qa-result.json', 'xb');
+                $json = ImageWorkerManifest::encode(basename($directory), $source, $policy, $result['plan'], $confirmation === '1', (int)$outputLimit, $metadata);
+                $file = fopen($directory.'/'.ImageWorkerWorkspace::RESULT, 'xb');
                 if ($file === false) {
                     throw new RuntimeException('Cannot create QA report');
                 }

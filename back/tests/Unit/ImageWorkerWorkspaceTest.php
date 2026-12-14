@@ -6,6 +6,10 @@ namespace SymSvel\Module\Documents\Tests\Unit;
 
 use PHPUnit\Framework\TestCase;
 use SymSvel\Module\Documents\Image\ImageWorkerWorkspace;
+use SymSvel\Module\Documents\Image\ImageWorkerManifest;
+use SymSvel\Module\Documents\Image\ImageImportPlan;
+use SymSvel\Module\Documents\Image\ImagePolicy;
+use SymSvel\Module\Documents\Image\ImageUsage;
 use SymSvel\Module\Documents\Upload\PreparedUpload;
 use SymSvel\Module\Documents\Upload\UploadPreparer;
 use SymSvel\Module\Documents\UploadPolicy;
@@ -120,6 +124,40 @@ final class ImageWorkerWorkspaceTest extends TestCase
         self::assertSame([], glob($this->root.'/system/documents-image-work-*'));
         self::assertSame(0, ftell($stream));
         $wrong->close();
+        $source->close();
+    }
+
+    public function testCompleteCollectionRejectsUnexpectedMissingOrCorruptFiles(): void
+    {
+        $source = $this->source();
+        $bytes = base64_decode(self::PNG,true);
+        $policy = new ImagePolicy(coverMaxWidth:2);
+        // The metadata contract is intentionally tested separately from
+        // raster validation. The synthetic expected source is 3x2.
+        $plan = ImageImportPlan::forImage($policy,3,2,$source->size,usage:ImageUsage::Cover);
+        $workspace = ImageWorkerWorkspace::stage($this->root,$source,1024);
+        $metadata = ['cover'=>['size'=>strlen($bytes),'sha256'=>hash('sha256',$bytes),'mime'=>'image/png']];
+        $manifest = ImageWorkerManifest::encode(basename($workspace->directory()),$source,$policy,$plan,false,1024,$metadata);
+        $path = $workspace->directory().'/'.ImageWorkerWorkspace::RESULT;
+        file_put_contents($path,$manifest);
+        chmod($path,0600);
+        $collect = fn () => $workspace->collectResult($source,$policy,$plan,false,1024);
+        $this->reject($collect,'documents.upload.image_worker_result_invalid');
+        $this->writeOutput($workspace,'cover',$bytes);
+        $this->writeOutput($workspace,'modal',$bytes);
+        $this->reject($collect,'documents.upload.image_worker_result_invalid');
+        unlink($workspace->outputPath('modal'));
+        $this->writeOutput($workspace,'cover',str_repeat('x',strlen($bytes)));
+        $this->reject($collect,'documents.upload.disallowed_type');
+        $this->writeOutput($workspace,'cover',$bytes);
+        file_put_contents($workspace->sourcePath(),str_repeat('x',strlen($bytes)));
+        $this->reject($collect,'documents.upload.image_worker_result_invalid');
+        file_put_contents($workspace->sourcePath(),$bytes);
+        $outputs = $collect();
+        $workspace->cleanup();
+        self::assertSame(['cover'],array_keys($outputs));
+        self::assertSame($bytes,stream_get_contents($outputs['cover']->stream()));
+        $outputs['cover']->close();
         $source->close();
     }
 

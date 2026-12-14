@@ -19,6 +19,7 @@ use SymSvel\Module\Documents\UploadPolicy;
 final readonly class ImageWorkerWorkspace
 {
     private const SOURCE = 'source.bin';
+    public const RESULT = 'result.json';
     private const PREFIX = 'documents-image-work-';
 
     private function __construct(
@@ -139,6 +140,124 @@ final readonly class ImageWorkerWorkspace
     }
 
     /**
+     * Collect the entire expected result only after successful transport
+     * and actual child exit. No returned partial set. The expected plan is
+     * independently supplied by the caller, not reconstructed from output
+     * metadata. Do not decode untrusted raster bytes in the parent.
+     *
+     * @return array<string,PreparedUpload>
+     */
+    public function collectResult(
+        PreparedUpload $source,
+        ImagePolicy $policy,
+        ImageImportPlan $expectedPlan,
+        bool $confirmed,
+        int $maxOutputBytes,
+    ): array {
+        $json = $this->readBounded(self::RESULT, ImageWorkerManifest::MAX_BYTES);
+        $metadata = ImageWorkerManifest::decode(
+            $json, basename($this->directory), $source, $policy, $expectedPlan, $confirmed, $maxOutputBytes,
+        );
+        $expected = [self::SOURCE, self::RESULT];
+        foreach (array_keys($metadata) as $slot) {
+            $expected[] = self::outputName($slot);
+        }
+        $this->assertFileSet($expected);
+        $this->assertSource($source);
+        $mime = ImageWorkerManifest::outputMime($source->mimeType);
+        $outputPolicy = new UploadPolicy($maxOutputBytes, [$mime=>substr($mime,6)]);
+        $outputs = [];
+        try {
+            foreach ($metadata as $slot => $item) {
+                $outputs[$slot] = $this->collect($slot, $item['size'], $item['sha256'], $outputPolicy);
+            }
+            $this->assertFileSet($expected);
+            return $outputs;
+        } catch (\Throwable $error) {
+            foreach ($outputs as $output) {
+                $output->close();
+            }
+            throw $error;
+        }
+    }
+
+    private function assertFileSet(array $expected): void
+    {
+        $this->assertIdentity();
+        $actual = [];
+        foreach (new \FilesystemIterator($this->directory, \FilesystemIterator::SKIP_DOTS) as $entry) {
+            $name = $entry->getFilename();
+            if (!in_array($name, $expected, true)) {
+                throw self::invalidResult();
+            }
+            $this->fileNode($name);
+            $actual[] = $name;
+        }
+        sort($expected, SORT_STRING);
+        sort($actual, SORT_STRING);
+        if ($actual !== $expected) {
+            throw self::invalidResult();
+        }
+    }
+
+    /** @return resource */
+    private function openKnownFile(string $name, int $maxBytes): mixed
+    {
+        $node = $this->fileNode($name);
+        if ($node['size'] < 1 || $node['size'] > $maxBytes) {
+            throw self::invalidResult();
+        }
+        $stream = @fopen($this->directory.'/'.$name, 'rb');
+        if ($stream === false) {
+            throw self::unavailable();
+        }
+        try {
+            $opened = fstat($stream);
+            if ($opened === false || !self::sameNode($opened, $node) || $opened['size'] !== $node['size']) {
+                throw self::invalidResult();
+            }
+            $this->fileNode($name, $opened);
+            return $stream;
+        } catch (\Throwable $error) {
+            fclose($stream);
+            throw $error;
+        }
+    }
+
+    private function readBounded(string $name, int $maxBytes): string
+    {
+        $stream = $this->openKnownFile($name, $maxBytes);
+        try {
+            $stat = fstat($stream);
+            $bytes = stream_get_contents($stream, $maxBytes + 1);
+            if ($stat === false || $bytes === false || strlen($bytes) !== $stat['size'] || strlen($bytes) > $maxBytes) {
+                throw self::invalidResult();
+            }
+            $this->fileNode($name, $stat);
+            return $bytes;
+        } finally {
+            fclose($stream);
+        }
+    }
+
+    private function assertSource(PreparedUpload $source): void
+    {
+        $stream = $this->openKnownFile(self::SOURCE, $source->size);
+        try {
+            $stat = fstat($stream);
+            $hash = hash_init('sha256');
+            if ($stat === false || $stat['size'] !== $source->size
+                || hash_update_stream($hash, $stream, $source->size + 1) !== $source->size
+                || !hash_equals($source->sha256, hash_final($hash))) {
+                throw self::invalidResult();
+            }
+            $this->fileNode(self::SOURCE, $stat);
+        } finally {
+            fclose($stream);
+        }
+    }
+
+    /**
      * Call only after all users of the job directory have stopped.
      * Unknown or unsafe nodes are retained for explicit reconciliation.
      * No recursive deletion, no destructor cleanup of a possibly live job.
@@ -146,7 +265,7 @@ final readonly class ImageWorkerWorkspace
     public function cleanup(): void
     {
         $this->assertIdentity();
-        $allowed = [self::SOURCE];
+        $allowed = [self::SOURCE, self::RESULT];
         foreach (ImagePolicy::PRESETS as $preset) {
             $allowed[] = self::outputName($preset);
         }
