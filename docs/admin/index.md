@@ -41,3 +41,9 @@ FR : le paramètre natif de configuration est préparé, mais non activé avant 
 
 FR : le point d'administration dédié des formats d’images est en qualification dans la branche de développement. Même un administrateur disposant des ACL Settings ne peut y accéder sans ROLE_DEV. Le panneau BO n'est pas encore livré ; aucun changement des imports existants.
 EN: dedicated image format administration is being qualified on the development branch. Even administrators with Settings ACLs cannot access it without ROLE_DEV. The BO panel has not yet been delivered; existing imports remain unchanged.
+
+## Formats d’images / Image formats
+
+FR : dans la branche de qualification, le développeur accède au panneau Formats d’images dans Settings (ROLE_DEV et ACL Settings obligatoires). Les limites d’import et les quatre formats sont enregistrés ensemble. Le poids est exprimé en Mio. En cas de conflit, recharger les paramètres enregistrés avant toute nouvelle modification ; ce rechargement abandonne le brouillon local. Désactiver un format ne supprime pas les fichiers existants. La génération et l’application aux imports ne sont pas encore activées.
+
+EN: on the qualification branch, developers access Image formats in Settings (ROLE_DEV and Settings ACLs required). Import limits and all four formats are saved together. File size is expressed in MiB. On conflict, reload saved settings before editing again; reload discards the local draft. Disabling a format does not delete existing files. Generation and application to uploads are not yet enabled.

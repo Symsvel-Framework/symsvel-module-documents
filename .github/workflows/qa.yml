@@ -33,6 +33,12 @@ jobs:
           repository: Symsvel-Framework/symsvel-${{ matrix.scope }}
           ref: dev
           path: assembled
+      - uses: actions/checkout@v4
+        if: matrix.scope == 'bo'
+        with:
+          repository: Symsvel-Framework/symsvel-module-settings
+          ref: c69ae4812ad52b71fba66089197ed29edd58f490
+          path: settings
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -47,6 +53,21 @@ jobs:
           cp "$SCOPE"/src/lib/modules/documents/* assembled/src/lib/modules/documents/
           cp "$SCOPE"/src/lib/translations/*.ts assembled/src/lib/translations/documents/
           cp tests/svelte/documents.svelte.spec.ts assembled/src/lib/modules/documents/
+      - name: Assemble native Settings host for Documents panel
+        if: matrix.scope == 'bo'
+        run: |
+          mkdir -p assembled/src/lib/modules/settings/routes/settings assembled/src/routes/settings assembled/src/lib/translations/settings
+          cp settings/bo/src/lib/modules/settings/*.ts assembled/src/lib/modules/settings/
+          cp settings/bo/src/lib/translations/*.ts assembled/src/lib/translations/settings/
+          cp settings/bo/src/routes/settings/+page.svelte assembled/src/lib/modules/settings/routes/settings/+page.svelte
+          cat > assembled/src/routes/settings/+page.svelte <<'ROUTE'
+          <script lang="ts">
+            import ModulePage from '#lib/modules/settings/routes/settings/+page.svelte';
+          </script>
+          <ModulePage />
+          ROUTE
+          cp bo/tests/image-policy-settings.e2e.ts assembled/src/routes/
+          cp bo/tests/image-policy.svelte.spec.ts assembled/src/lib/modules/documents/
       - run: npm ci --no-audit --no-fund
         working-directory: assembled
       - run: npm run check
@@ -61,6 +82,13 @@ jobs:
         working-directory: assembled
         env:
           PUBLIC_API_URL: https://api.example.test
+
+      - name: Test image policy presentation and assembled Settings panel
+        if: matrix.scope == 'bo'
+        working-directory: assembled
+        run: |
+          npm run test:unit -- --run src/lib/modules/documents/image-policy.svelte.spec.ts
+          npx playwright test src/routes/image-policy-settings.e2e.ts
 
   database-matrix:
     runs-on: ubuntu-24.04
