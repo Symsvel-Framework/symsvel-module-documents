@@ -65,3 +65,6 @@ EN: an isolated Linux GD resource qualification bench is added to CI. Its limits
 
 FR : qualification structurelle JPEG fixe (standard et progressif) en cours ; les fichiers multipictures ou ambigus restent exclus du futur traitement fixe tant qu'ils ne sont pas qualifiés. Aucun changement de comportement des imports.
 EN: still JPEG structural qualification (baseline and progressive) underway; multipicture or ambiguous files remain excluded from future still processing until qualified. No upload behaviour change.
+
+FR : qualification préparatoire du conteneur AVIF fixe et des déclarations de séquence. Les éléments de transparence ne sont pas considérés comme des trames d'animation. Les conteneurs ambigus restent exclus du futur traitement fixe jusqu'à qualification. Aucun changement des imports existants.
+EN: preliminary still AVIF container and sequence declaration qualification. Transparency items are not treated as animation frames. Ambiguous containers remain excluded from future still processing until qualified. Existing uploads unchanged.

@@ -7,7 +7,7 @@ namespace SymSvel\Module\Documents\Image;
 use SymSvel\Module\Documents\Upload\PreparedUpload;
 
 /**
- * Conservative animation preflight for PNG/APNG, GIF, WebP and a conservative JPEG subset.
+ * Conservative animation preflight for PNG/APNG, GIF, WebP and conservative JPEG/AVIF subsets.
  * No pixel decoding, payload/CRC integrity validation or publication authority.
  * Positive animation evidence prevents still processing even if malformed.
  * Unsupported containers, ambiguous framing and exhausted budgets fail closed.
@@ -18,7 +18,7 @@ final class ImageAnimationProbe
     {
         $stream = $upload->stream();
         try {
-            if (!in_array($upload->mimeType, ['image/png', 'image/gif', 'image/webp', 'image/jpeg'], true)) {
+            if (!in_array($upload->mimeType, ['image/png', 'image/gif', 'image/webp', 'image/jpeg', 'image/avif'], true)) {
                 return ImageAnimation::Indeterminate;
             }
             $cursor = new ImageContainerCursor($stream, $upload->size);
@@ -27,6 +27,7 @@ final class ImageAnimationProbe
                 'image/gif' => $this->gif($cursor),
                 'image/webp' => $this->webp($cursor),
                 'image/jpeg' => (new JpegStillProbe())->inspect($cursor),
+                'image/avif' => (new AvifStillProbe())->inspect($cursor),
                 default => ImageAnimation::Indeterminate,
             };
         } catch (\UnexpectedValueException) {

@@ -13,6 +13,7 @@ use SymSvel\Module\Documents\Upload\PreparedUpload;
 
 final class ImageAnimationProbeTest extends TestCase
 {
+    private const AVIF = 'AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAETAAAAKQAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAAAwAAAAIAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwAAAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAAMW1kYXQSAAoIGAQrRAQ0GhAyGxTHh4ZlAgggnlAAAABIWtlc1jEC4wsmZykQWA==';
     private const JPEG = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAACAAMDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDn6KKK80/Tj//Z';
     private const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAEElEQVR4nGP8zwAFTDAGAwATKQED8NgHhAAAAABJRU5ErkJggg==';
     private const APNG = 'iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAADAAAAAgAAAAAAAAAAAAEACgAAP7ZcWAAAABBJREFUeJxj/M8ABUwwBgMAEykBA/DYB4QAAAAaZmNUTAAAAAEAAAADAAAAAgAAAAAAAAAAAAEACgAApMW2jAAAABlmZEFUAAAAAnicY2Rg+M/AwMDAwMDEAAMAESsBAymBG8YAAAAASUVORK5CYII=';
@@ -23,6 +24,7 @@ final class ImageAnimationProbeTest extends TestCase
 
     public static function images(): iterable
     {
+        yield 'avif' => [self::AVIF, 'image/avif', ImageAnimation::Still];
         yield 'jpeg' => [self::JPEG, 'image/jpeg', ImageAnimation::Still];
         yield 'png' => [self::PNG, 'image/png', ImageAnimation::Still];
         yield 'apng' => [self::APNG, 'image/png', ImageAnimation::Animated];
@@ -40,7 +42,7 @@ final class ImageAnimationProbeTest extends TestCase
 
     public function testTruncatedMalformedAndTrailingContainersDoNotQualifyAsStill(): void
     {
-        foreach ([[self::JPEG, 'image/jpeg'], [self::PNG, 'image/png'], [self::GIF, 'image/gif'], [self::WEBP, 'image/webp']] as [$encoded, $mime]) {
+        foreach ([[self::AVIF, 'image/avif'], [self::JPEG, 'image/jpeg'], [self::PNG, 'image/png'], [self::GIF, 'image/gif'], [self::WEBP, 'image/webp']] as [$encoded, $mime]) {
             $bytes = base64_decode($encoded, true);
             $this->assertProbe(substr($bytes, 0, -1), $mime, ImageAnimation::Indeterminate);
             $this->assertProbe($bytes.'tail', $mime, ImageAnimation::Indeterminate);
@@ -79,14 +81,14 @@ final class ImageAnimationProbeTest extends TestCase
         $chunk = pack('N', 0).'tEXt'.hash('crc32b', 'tEXt', true);
         $this->assertProbe(substr($png, 0, 33).str_repeat($chunk, ImageContainerCursor::MAX_OPERATIONS).substr($png, 33),
             'image/png', ImageAnimation::Indeterminate);
-        foreach (['image/avif','image/svg+xml'] as $mime) {
+        foreach (['image/svg+xml'] as $mime) {
             $this->assertProbe('unqualified', $mime, ImageAnimation::Indeterminate);
         }
     }
 
     public function testUnsupportedMimeRewindsAnAlreadyReadStreamWithoutChangingBytes(): void
     {
-        foreach (['image/avif', 'image/svg+xml'] as $mime) {
+        foreach (['image/svg+xml'] as $mime) {
             $bytes = 'unqualified';
             $stream = tmpfile();
             fwrite($stream, $bytes);
@@ -150,6 +152,77 @@ final class ImageAnimationProbeTest extends TestCase
         self::assertIsString($jpeg);
         self::assertStringContainsString("\xFF\xC2", $jpeg);
         $this->assertProbe($jpeg, 'image/jpeg', ImageAnimation::Still);
+    }
+
+    public function testAvifSequenceDeclarationsAndAmbiguousTracksNeverQualifyAsStill(): void
+    {
+        $avif = base64_decode(self::AVIF, true);
+        $box = static fn (string $type, string $payload): string =>
+            pack('N', strlen($payload) + 8).$type.$payload;
+        $firstBoxSize = unpack('N', $avif)[1];
+        $tail = substr($avif, $firstBoxSize);
+        // Synthetic declarations, not complete encoded animation fixtures.
+        $this->assertProbe($box('ftyp', 'avis'.pack('N', 0).'avisavif').$tail,
+            'image/avif', ImageAnimation::Animated);
+        $this->assertProbe($box('ftyp', 'avif'.pack('N', 0).'avifavis').$tail,
+            'image/avif', ImageAnimation::Animated);
+        $this->assertProbe($avif.$box('moov', ''), 'image/avif', ImageAnimation::Indeterminate);
+        $this->assertProbe($avif.$box('moof', ''), 'image/avif', ImageAnimation::Indeterminate);
+        $this->assertProbe($box('ftyp', 'mif1'.pack('N', 0).'avif').$tail,
+            'image/avif', ImageAnimation::Indeterminate);
+        // A matching byte string in an opaque payload is not a brand or track.
+        $this->assertProbe($avif.$box('free', 'avis moov moof'), 'image/avif', ImageAnimation::Still);
+    }
+
+    public function testAvifBoxFramingAndRequiredMetadataFailClosed(): void
+    {
+        $avif = base64_decode(self::AVIF, true);
+        $box = static fn (string $type, string $payload): string =>
+            pack('N', strlen($payload) + 8).$type.$payload;
+        $firstBoxSize = unpack('N', $avif)[1];
+        $ftyp = substr($avif, 0, $firstBoxSize);
+        $metaSize = unpack('N', $avif, $firstBoxSize)[1];
+        $meta = substr($avif, $firstBoxSize, $metaSize);
+        $data = substr($avif, $firstBoxSize + $metaSize);
+        $this->assertProbe($ftyp.$meta.$meta.$data, 'image/avif', ImageAnimation::Indeterminate);
+        $this->assertProbe($ftyp.$data, 'image/avif', ImageAnimation::Indeterminate);
+        $this->assertProbe($ftyp.$meta, 'image/avif', ImageAnimation::Indeterminate);
+        $this->assertProbe($ftyp.$box('meta', "\0\0\0\0".$box('hdlr', str_repeat("\0", 24))).$data,
+            'image/avif', ImageAnimation::Indeterminate);
+        // The child's declared extent crosses the meta boundary, even
+        // though more physical bytes follow in the outer file.
+        $this->assertProbe($ftyp.$box('meta', "\0\0\0\0".pack('N', 32).'hdlr').$data,
+            'image/avif', ImageAnimation::Indeterminate);
+        foreach ([0, 1, 7, 0xFFFFFFFF] as $size) {
+            $this->assertProbe($avif.pack('N', $size).'free', 'image/avif', ImageAnimation::Indeterminate);
+        }
+        $this->assertProbe($avif.str_repeat($box('free', ''), ImageContainerCursor::MAX_OPERATIONS),
+            'image/avif', ImageAnimation::Indeterminate);
+    }
+
+    public function testRealGdAvifWithAlphaIsNotMistakenForAnimation(): void
+    {
+        if (!function_exists('imageavif') || !function_exists('imagecreatefromavif')
+            || !(gd_info()['AVIF Support'] ?? false)) {
+            self::markTestSkipped('GD AVIF unavailable.');
+        }
+        $image = imagecreatetruecolor(32, 24);
+        imagealphablending($image, false);
+        imagesavealpha($image, true);
+        imagefill($image, 0, 0, imagecolorallocatealpha($image, 100, 150, 200, 80));
+        ob_start();
+        try {
+            self::assertTrue(imageavif($image));
+            $avif = ob_get_contents();
+        } finally {
+            ob_end_clean();
+        }
+        self::assertIsString($avif);
+        self::assertNotSame('', $avif);
+        $decoded = imagecreatefromstring($avif);
+        self::assertInstanceOf(\GdImage::class, $decoded);
+        self::assertGreaterThan(0, (imagecolorat($decoded, 0, 0) >> 24) & 0x7F);
+        $this->assertProbe($avif, 'image/avif', ImageAnimation::Still);
     }
 
     public function testAmbiguousGifApplicationExtensionCannotCertifyStill(): void
