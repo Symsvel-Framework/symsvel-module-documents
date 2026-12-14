@@ -109,8 +109,10 @@ final class JpegOrientationProbe
             if ($marker === 0xDA) {
                 return $found;
             }
-            if ($marker === 0xE1 && $length >= 8 && substr($prefix, $offset + 2, 6) === "Exif\0\0") {
-                if ($found) {
+            if ($marker === 0xE1) {
+                // EXIF is the only qualified APP1 form. XMP (including
+                // extended XMP) or unknown APP1 data may disagree with IFD0.
+                if ($length < 8 || substr($prefix, $offset + 2, 6) !== "Exif\0\0" || $found) {
                     throw new \InvalidArgumentException('documents.upload.invalid_image_orientation');
                 }
                 $found = true;

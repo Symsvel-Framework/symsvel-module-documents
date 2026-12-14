@@ -9,6 +9,8 @@ use PHPUnit\Framework\TestCase;
 use SymSvel\Module\Documents\Image\ImageAnimation;
 use SymSvel\Module\Documents\Image\ImageAnimationProbe;
 use SymSvel\Module\Documents\Image\ImageContainerCursor;
+use SymSvel\Module\Documents\Image\ImageOrientation;
+use SymSvel\Module\Documents\Image\ImageOrientationProbe;
 use SymSvel\Module\Documents\Upload\PreparedUpload;
 
 final class ImageAnimationProbeTest extends TestCase
@@ -232,6 +234,34 @@ final class ImageAnimationProbeTest extends TestCase
         $this->assertProbe(substr($gif, 0, -1).$extension."\x3B", 'image/gif', ImageAnimation::Indeterminate);
     }
 
+    public function testOrientationAdmissionIsSeparateFromStillClassification(): void
+    {
+        $png = base64_decode(self::PNG, true);
+        $gif = base64_decode(self::GIF, true);
+        $webp = base64_decode(self::WEBP, true);
+        foreach ([[$png,'image/png'],[$gif,'image/gif'],[$webp,'image/webp']] as [$bytes,$mime]) {
+            $this->assertOrientation($bytes, $mime, ImageOrientation::Normal);
+        }
+        $chunk = static fn (string $type, string $payload): string =>
+            pack('N', strlen($payload)).$type.$payload.hash('crc32b', $type.$payload, true);
+        foreach (['eXIf','iTXt','tEXt','zTXt','vpAg'] as $type) {
+            $bytes = substr($png, 0, 33).$chunk($type, 'opaque metadata').substr($png, 33);
+            $this->assertProbe($bytes, 'image/png', ImageAnimation::Still);
+            $this->assertOrientation($bytes, 'image/png', null);
+        }
+
+        $riffChunk = static fn (string $type, string $payload): string =>
+            $type.pack('V', strlen($payload)).$payload.(strlen($payload) % 2 === 0 ? '' : "\0");
+        foreach ([['EXIF', 0x08], ['XMP ', 0x04]] as [$type,$flag]) {
+            $extended = $riffChunk('VP8X', chr($flag)."\0\0\0\x02\0\0\x01\0\0");
+            $body = 'WEBP'.$extended.substr($webp, 12).$riffChunk($type, 'opaque');
+            $bytes = 'RIFF'.pack('V', strlen($body)).$body;
+            $this->assertProbe($bytes, 'image/webp', ImageAnimation::Still);
+            $this->assertOrientation($bytes, 'image/webp', null);
+        }
+        $this->assertOrientation(base64_decode(self::AVIF, true), 'image/avif', null);
+    }
+
     public function testStillGateRejectsAnimationAndUncertainty(): void
     {
         ImageAnimation::Still->assertStill();
@@ -243,6 +273,30 @@ final class ImageAnimationProbeTest extends TestCase
                 self::assertSame($status === ImageAnimation::Animated
                     ? 'documents.upload.image_animation' : 'documents.upload.image_animation_indeterminate', $error->getMessage());
             }
+        }
+    }
+
+    private function assertOrientation(string $bytes, string $mime, ?ImageOrientation $expected): void
+    {
+        $stream = tmpfile();
+        fwrite($stream, $bytes);
+        fflush($stream);
+        $upload = new PreparedUpload($stream, 'fixture', $mime, 'bin', strlen($bytes), hash('sha256', $bytes));
+        try {
+            if ($expected === null) {
+                try {
+                    (new ImageOrientationProbe())->inspect($upload);
+                    self::fail('Expected orientation rejection');
+                } catch (\InvalidArgumentException $exception) {
+                    self::assertSame('documents.upload.invalid_image_orientation', $exception->getMessage());
+                }
+            } else {
+                self::assertSame($expected, (new ImageOrientationProbe())->inspect($upload));
+            }
+            self::assertSame(0, ftell($stream));
+            self::assertSame($upload->sha256, hash('sha256', stream_get_contents($upload->stream())));
+        } finally {
+            $upload->close();
         }
     }
 

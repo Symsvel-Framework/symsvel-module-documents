@@ -73,6 +73,31 @@ final class ImageOrientationTest extends TestCase
         }
     }
 
+    public function testXmpAndUnknownApp1AreNotAssumedToBeNormal(): void
+    {
+        foreach ([
+            "http://ns.adobe.com/xap/1.0/\0<x:xmpmeta/>",
+            "http://ns.adobe.com/xmp/extension/\0opaque",
+            "unknown application data",
+        ] as $payload) {
+            $segment = "\xFF\xE1".pack('n', strlen($payload) + 2).$payload;
+            foreach ([$segment, self::segment(6).$segment] as $metadata) {
+                $upload = self::fixture(self::jpeg($metadata));
+                try {
+                    try {
+                        (new JpegOrientationProbe())->inspect($upload);
+                        self::fail('Expected unqualified APP1 rejection');
+                    } catch (\InvalidArgumentException $exception) {
+                        self::assertSame('documents.upload.invalid_image_orientation', $exception->getMessage());
+                    }
+                    self::assertSame($upload->sha256, hash('sha256', stream_get_contents($upload->stream())));
+                } finally {
+                    $upload->close();
+                }
+            }
+        }
+    }
+
     public function testOrientedAxesCannotBypassActualPolicy(): void
     {
         $header = new ImageHeader('image/jpeg', 3, 2);

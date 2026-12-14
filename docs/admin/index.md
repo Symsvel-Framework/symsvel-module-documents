@@ -68,3 +68,6 @@ EN: still JPEG structural qualification (baseline and progressive) underway; mul
 
 FR : qualification préparatoire du conteneur AVIF fixe et des déclarations de séquence. Les éléments de transparence ne sont pas considérés comme des trames d'animation. Les conteneurs ambigus restent exclus du futur traitement fixe jusqu'à qualification. Aucun changement des imports existants.
 EN: preliminary still AVIF container and sequence declaration qualification. Transparency items are not treated as animation frames. Ambiguous containers remain excluded from future still processing until qualified. Existing uploads unchanged.
+
+FR : qualification des huit transformations d'orientation et de la transparence. Certaines métadonnées non qualifiées (XMP, EXIF hors JPEG et propriétés AVIF) empêchent provisoirement le futur traitement fixe ; aucun changement des imports existants. Les originaux ne sont pas modifiés.
+EN: qualification of all eight orientation transforms and transparency. Unqualified metadata (XMP, non-JPEG EXIF and AVIF properties) provisionally prevent future still processing; existing uploads are unchanged. Originals are not modified.

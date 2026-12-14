@@ -16,20 +16,40 @@ final class ImageAnimationProbe
 {
     public function inspect(PreparedUpload $upload): ImageAnimation
     {
+        return $this->classify($upload, false);
+    }
+
+    /**
+     * Stricter subset for non-JPEG orientation admission. An indeterminate
+     * result may also mean that orientation metadata is not qualified.
+     * Never assume that the ordinary Still result establishes orientation.
+     */
+    public function inspectOrientationNeutral(PreparedUpload $upload): ImageAnimation
+    {
+        return $this->classify($upload, true);
+    }
+
+    private function classify(PreparedUpload $upload, bool $orientationNeutral): ImageAnimation
+    {
         $stream = $upload->stream();
         try {
             if (!in_array($upload->mimeType, ['image/png', 'image/gif', 'image/webp', 'image/jpeg', 'image/avif'], true)) {
                 return ImageAnimation::Indeterminate;
             }
             $cursor = new ImageContainerCursor($stream, $upload->size);
-            return match ($upload->mimeType) {
-                'image/png' => $this->png($cursor),
+            $result = match ($upload->mimeType) {
+                'image/png' => $this->png($cursor, $orientationNeutral),
                 'image/gif' => $this->gif($cursor),
-                'image/webp' => $this->webp($cursor),
+                'image/webp' => $this->webp($cursor, $orientationNeutral),
                 'image/jpeg' => (new JpegStillProbe())->inspect($cursor),
                 'image/avif' => (new AvifStillProbe())->inspect($cursor),
                 default => ImageAnimation::Indeterminate,
             };
+            if ($orientationNeutral && $result === ImageAnimation::Still
+                && in_array($upload->mimeType, ['image/jpeg', 'image/avif'], true)) {
+                return ImageAnimation::Indeterminate;
+            }
+            return $result;
         } catch (\UnexpectedValueException) {
             return ImageAnimation::Indeterminate;
         } finally {
@@ -37,7 +57,7 @@ final class ImageAnimationProbe
         }
     }
 
-    private function png(ImageContainerCursor $c): ImageAnimation
+    private function png(ImageContainerCursor $c, bool $orientationNeutral): ImageAnimation
     {
         if ($c->take(8) !== "\x89PNG\r\n\x1A\n") {
             return ImageAnimation::Indeterminate;
@@ -62,6 +82,16 @@ final class ImageAnimationProbe
             }
             if (in_array($type, ['acTL', 'fcTL', 'fdAT'], true)) {
                 return ImageAnimation::Animated;
+            }
+            // Only orientation-neutral chunks are qualified for processing.
+            // Text chunks can carry XMP; eXIf and unknown ancillary chunks
+            // must not be silently treated as normal orientation.
+            if ($orientationNeutral && !in_array($type, [
+                'IHDR', 'PLTE', 'IDAT', 'IEND', 'tRNS', 'cHRM', 'gAMA',
+                'iCCP', 'sBIT', 'sRGB', 'bKGD', 'hIST', 'pHYs', 'sPLT',
+                'tIME', 'cICP', 'mDCV', 'cLLI',
+            ], true)) {
+                return ImageAnimation::Indeterminate;
             }
             if ($type === 'IEND') {
                 $c->skip(4);
@@ -154,7 +184,7 @@ final class ImageAnimationProbe
         return $present;
     }
 
-    private function webp(ImageContainerCursor $c): ImageAnimation
+    private function webp(ImageContainerCursor $c, bool $orientationNeutral): ImageAnimation
     {
         $header = $c->take(12);
         if (substr($header, 0, 4) !== 'RIFF' || substr($header, 8, 4) !== 'WEBP'
@@ -175,6 +205,9 @@ final class ImageAnimationProbe
             if ($type === 'ANIM' || $type === 'ANMF') {
                 return ImageAnimation::Animated;
             }
+            if ($orientationNeutral && in_array($type, ['EXIF', 'XMP '], true)) {
+                return ImageAnimation::Indeterminate;
+            }
             if ($type === 'VP8X') {
                 if (!$first || $length !== 10) {
                     return ImageAnimation::Indeterminate;
@@ -183,7 +216,7 @@ final class ImageAnimationProbe
                 if (($flags & 0x02) !== 0) {
                     return ImageAnimation::Animated;
                 }
-                if (($flags & 0xC1) !== 0) {
+                if (($flags & 0xC1) !== 0 || ($orientationNeutral && ($flags & 0x0C) !== 0)) {
                     return ImageAnimation::Indeterminate;
                 }
                 $extended = true;
