@@ -36,3 +36,5 @@ FR : DocumentSelector présente les documents en cartes, avec miniature facultat
 FR : les formats d’images configurables dans Settings sont en cours de développement. Aucun écran de paramétrage ni changement de comportement des uploads existants dans ce lot préparatoire. EN: configurable image formats in Settings are under development. No settings screen or change to existing upload behaviour in this preparatory lot.
 
 FR : la configuration sera enregistrée en une opération atomique, pas en champs indépendants. Aucun réglage BO n’est encore activé. EN: the configuration will be saved as one atomic operation, not independent fields. No BO settings are enabled yet.
+
+FR : le paramètre natif de configuration est préparé, mais non activé avant qualification du panneau ROLE_DEV et de son contrôle d'accès. EN: native configuration parameter is prepared but not enabled until the ROLE_DEV panel and its authorization are qualified.

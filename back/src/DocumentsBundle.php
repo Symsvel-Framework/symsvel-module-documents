@@ -47,5 +47,8 @@ final class DocumentsBundle extends AbstractBundle
         $builder->register(DocumentResponseFactory::class)->setAutowired(true);
         $builder->register(DocumentErrorTranslator::class)->setAutowired(true);
         $builder->register(DocumentRecovery::class)->setAutowired(true);
+
+        // Image policy Settings wiring is intentionally deferred until its
+        // dedicated ROLE_DEV administration and native catalogue are qualified.
     }
 }
