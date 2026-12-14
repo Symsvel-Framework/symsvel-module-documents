@@ -44,3 +44,5 @@ documents.upload.image_animation: 'Les images animées ne peuvent pas être trai
 documents.upload.image_animation_indeterminate: 'Impossible de déterminer de manière sûre si l’image est fixe.'
 documents.upload.image_memory: 'L’image dépasse le budget mémoire disponible pour son traitement.'
 documents.upload.image_memory_unavailable: 'Impossible de déterminer le budget mémoire de traitement de l’image.'
+documents.upload.image_processing_busy: 'Une image est déjà en cours de traitement. Réessayez ultérieurement.'
+documents.upload.image_lock_unavailable: 'Le traitement des images est temporairement indisponible.'

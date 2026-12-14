@@ -44,3 +44,5 @@ documents.upload.image_animation: 'Animated images cannot be processed as still 
 documents.upload.image_animation_indeterminate: 'The still-image status could not be established safely.'
 documents.upload.image_memory: 'The image exceeds the available processing memory budget.'
 documents.upload.image_memory_unavailable: 'The image processing memory budget could not be established.'
+documents.upload.image_processing_busy: 'An image is already being processed. Please try again later.'
+documents.upload.image_lock_unavailable: 'Image processing is temporarily unavailable.'

@@ -74,3 +74,6 @@ EN: qualification of all eight orientation transforms and transparency. Unqualif
 
 FR : qualification préparatoire des AVIF fixes sans rotation, miroir ou recadrage déclaré, y compris transparence alpha. Les AVIF aux propriétés non qualifiées restent exclus du futur générateur, sans changement des imports actuels.
 EN: preliminary qualification of still AVIF without declared rotation, mirror or crop, including alpha transparency. AVIF with unqualified properties remains excluded from the future generator; current uploads unchanged.
+
+FR : garde-fou préparatoire de concurrence locale pour les traitements d'images, sans activation dans les imports. Le futur traitement ne devra pas saturer les ressources par des décodages simultanés ; le périmètre d'admission et les limites effectives restent à qualifier.
+EN: preliminary local image-processing concurrency guard, not enabled for imports. Future processing must avoid saturating resources through simultaneous decodes; admission scope and effective limits remain to qualify.
