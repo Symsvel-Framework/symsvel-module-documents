@@ -10,6 +10,7 @@
     language,
     disabled = false,
     onSelect,
+    onPreview,
     loadPrivatePreview,
     maxPreviewBytes = 0
   }: {
@@ -18,6 +19,7 @@
     language?: string | null;
     disabled?: boolean;
     onSelect: (document: DocumentItem) => void;
+    onPreview?: (document: DocumentItem) => void;
     loadPrivatePreview?: (document: DocumentItem, signal: AbortSignal) => Promise<Blob>;
     maxPreviewBytes?: number;
   } = $props();
@@ -32,7 +34,7 @@
     {#each documents as document (document.id)}
       <li class:selected={selectedId === document.id}>
         {#if loadPrivatePreview && previewKind(document.mimeType)==='image'}
-          <DocumentViewer {document} {language} {loadPrivatePreview} {maxPreviewBytes} thumbnail/>
+          <DocumentViewer {document} {language} {loadPrivatePreview} {maxPreviewBytes} {onPreview} thumbnail/>
         {:else}
           <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M5 2h9l5 5v15H5z M14 2v6h5 M8 13h8 M8 17h8"/></svg>
         {/if}

@@ -23,3 +23,5 @@ In a list, choose Preview or Download when these actions are offered. Some image
 Private documents are subject to your account permissions. Do not share confidential documents by making them public. Anyone with a public document's URL can view it. If the application enters maintenance or your session expires, follow the application's instructions before retrying.
 
 Editing and deletion rules depend on the module you are using.
+
+FR : lorsque la fonctionnalité propose un aperçu agrandi, cliquez directement sur la miniature de l'image. Le bouton Sélectionner reste distinct. EN: when the feature offers an enlarged preview, click the image thumbnail directly. The Select button remains separate.
