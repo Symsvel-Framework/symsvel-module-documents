@@ -10,6 +10,7 @@
         "ext-fileinfo": "*",
         "symfony/translation": "^8.1",
         "symfony/yaml": "^8.1",
+        "symfony/process": "^8.1",
         "symsvel-framework/module-acls": "^1.0.2",
         "symsvel-framework/module-settings": "dev-feat/module-managed-settings#c69ae4812ad52b71fba66089197ed29edd58f490"
     },

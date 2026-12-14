@@ -1,0 +1,56 @@
+<?php
+
+declare(strict_types=1);
+
+// Synthetic worker, not a production entry point.
+use SymSvel\Module\Documents\Image\ImageProcessingLock;
+use SymSvel\Module\Documents\Image\ImageWorkerSupervisor;
+use SymSvel\Module\Documents\Image\LinuxImageWorkerLimits;
+
+require dirname(__DIR__, 3).'/vendor/autoload.php';
+
+[$script, $id, $root, $mode] = $argv;
+(new LinuxImageWorkerLimits(512*1024*1024, 8, 12, 16*1024*1024))->install();
+
+try {
+    (new ImageProcessingLock($root))->run(static function () use ($id, $mode, $root): void {
+        if ($mode === 'timeout') {
+            sleep(10);
+        } elseif ($mode === 'flood') {
+            while (true) {
+                echo str_repeat('x', 8192);
+                fflush(STDOUT);
+            }
+        } elseif ($mode === 'signal') {
+            posix_kill(getmypid(), SIGKILL);
+        } elseif ($mode === 'wrong-id') {
+            echo ImageWorkerSupervisor::reply(str_repeat('0', 32), 'ok');
+            exit(0);
+        } elseif ($mode === 'partial') {
+            echo substr(ImageWorkerSupervisor::reply($id, 'ok'), 0, -3);
+            exit(0);
+        } elseif ($mode === 'extra') {
+            echo "unexpected\n";
+        } elseif ($mode === 'stderr') {
+            fwrite(STDERR, 'synthetic diagnostic');
+        } elseif ($mode === 'nonzero') {
+            echo ImageWorkerSupervisor::reply($id, 'ok');
+            exit(2);
+        } elseif ($mode === 'empty') {
+            exit(0);
+        } elseif ($mode === 'busy-forged') {
+            echo ImageWorkerSupervisor::reply($id, 'busy');
+            exit(0);
+        } elseif ($mode !== 'normal') {
+            exit(91);
+        }
+    });
+} catch (RuntimeException $error) {
+    if ($error->getMessage() !== 'documents.upload.image_processing_busy') {
+        throw $error;
+    }
+    echo ImageWorkerSupervisor::reply($id, 'busy');
+    exit(75);
+}
+// Acknowledgement only after work and lock identity verification finish.
+echo ImageWorkerSupervisor::reply($id, 'ok');

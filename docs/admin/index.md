@@ -80,3 +80,6 @@ EN: preliminary local image-processing concurrency guard, not enabled for import
 
 FR : qualification expérimentale sous Linux des plafonds natifs d'un processus de traitement dédié. Aucun paramètre ni prérequis nouveau imposé en production ; aucun changement des imports existants.
 EN: experimental Linux qualification of native dedicated processing-process ceilings. No new production settings or requirements; existing uploads unchanged.
+
+FR : supervision expérimentale du processus de traitement, sans activation dans les imports. Les erreurs et délais de traitement sont traduits ; aucune sortie technique brute ne doit être affichée.
+EN: experimental processing-process supervision, not enabled for imports. Processing errors and timeouts are translated; raw technical output must not be displayed.
