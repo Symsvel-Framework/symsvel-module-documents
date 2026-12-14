@@ -225,6 +225,7 @@ final class ImageAnimationProbeTest extends TestCase
         self::assertInstanceOf(\GdImage::class, $decoded);
         self::assertGreaterThan(0, (imagecolorat($decoded, 0, 0) >> 24) & 0x7F);
         $this->assertProbe($avif, 'image/avif', ImageAnimation::Still);
+        $this->assertOrientation($avif, 'image/avif', ImageOrientation::Normal);
     }
 
     public function testAmbiguousGifApplicationExtensionCannotCertifyStill(): void
@@ -259,7 +260,47 @@ final class ImageAnimationProbeTest extends TestCase
             $this->assertProbe($bytes, 'image/webp', ImageAnimation::Still);
             $this->assertOrientation($bytes, 'image/webp', null);
         }
-        $this->assertOrientation(base64_decode(self::AVIF, true), 'image/avif', null);
+        $this->assertOrientation(base64_decode(self::AVIF, true), 'image/avif', ImageOrientation::Normal);
+    }
+
+    public function testAvifTransformPropertiesAndAmbiguousAssociationsFailClosed(): void
+    {
+        $avif = base64_decode(self::AVIF, true);
+        $box = static fn (string $type, string $payload): string => pack('N', strlen($payload)+8).$type.$payload;
+        // Structural mutations only: the offsets to AV1 data are intentionally
+        // not repaired, because this test does not claim decodability.
+        foreach (['irot'=>"\x01", 'imir'=>"\0", 'clap'=>str_repeat("\0",32), 'zzzz'=>'opaque'] as $type=>$payload) {
+            $modified = self::appendAvifProperty($avif, $box($type,$payload));
+            $this->assertProbe($modified, 'image/avif', ImageAnimation::Still);
+            $this->assertOrientation($modified, 'image/avif', null);
+        }
+        $this->assertOrientation(self::appendAvifProperty($avif, $box('pasp', pack('NN',2,1))), 'image/avif', null);
+        $this->assertOrientation(self::appendAvifProperty($avif, $box('pasp', pack('NN',1,1))), 'image/avif', ImageOrientation::Normal);
+        $this->assertOrientation(str_replace('av01Color', 'ExifColor', $avif), 'image/avif', null);
+        // Existing fixture has one ipma entry, four associations.
+        $offset = strpos($avif, 'ipma');
+        self::assertNotFalse($offset);
+        $length = unpack('N', $avif, $offset-4)[1];
+        $bad = substr_replace($avif, "\xFF", $offset-4+$length-1, 1);
+        $this->assertProbe($bad, 'image/avif', ImageAnimation::Still);
+        $this->assertOrientation($bad, 'image/avif', null);
+    }
+
+    private static function appendAvifProperty(string $avif, string $property): string
+    {
+        $offsets = [];
+        foreach (['meta','iprp','ipco'] as $name) {
+            $offset = strpos($avif, $name);
+            self::assertNotFalse($offset);
+            $offsets[] = $offset-4;
+        }
+        $ipco = $offsets[2];
+        $end = $ipco + unpack('N', $avif, $ipco)[1];
+        foreach ($offsets as $offset) {
+            $size = unpack('N', $avif, $offset)[1];
+            $avif = substr_replace($avif, pack('N', $size+strlen($property)), $offset, 4);
+        }
+        return substr_replace($avif, $property, $end, 0);
     }
 
     public function testStillGateRejectsAnimationAndUncertainty(): void

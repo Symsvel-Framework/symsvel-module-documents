@@ -71,3 +71,6 @@ EN: preliminary still AVIF container and sequence declaration qualification. Tra
 
 FR : qualification des huit transformations d'orientation et de la transparence. Certaines métadonnées non qualifiées (XMP, EXIF hors JPEG et propriétés AVIF) empêchent provisoirement le futur traitement fixe ; aucun changement des imports existants. Les originaux ne sont pas modifiés.
 EN: qualification of all eight orientation transforms and transparency. Unqualified metadata (XMP, non-JPEG EXIF and AVIF properties) provisionally prevent future still processing; existing uploads are unchanged. Originals are not modified.
+
+FR : qualification préparatoire des AVIF fixes sans rotation, miroir ou recadrage déclaré, y compris transparence alpha. Les AVIF aux propriétés non qualifiées restent exclus du futur générateur, sans changement des imports actuels.
+EN: preliminary qualification of still AVIF without declared rotation, mirror or crop, including alpha transparency. AVIF with unqualified properties remains excluded from the future generator; current uploads unchanged.

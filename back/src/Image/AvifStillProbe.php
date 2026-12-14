@@ -15,7 +15,7 @@ final class AvifStillProbe
 {
     private const MAX_BYTES = 256 * 1024 * 1024;
 
-    public function inspect(ImageContainerCursor $c): ImageAnimation
+    public function inspect(ImageContainerCursor $c, bool $orientationNeutral = false): ImageAnimation
     {
         if ($c->remaining() > self::MAX_BYTES) {
             return ImageAnimation::Indeterminate;
@@ -49,7 +49,7 @@ final class AvifStillProbe
             [$type, $length] = $this->box($c, $c->remaining());
             switch ($type) {
                 case 'meta':
-                    if ($meta || !$this->meta($c, $length)) {
+                    if ($meta || !$this->meta($c, $length, $orientationNeutral)) {
                         return ImageAnimation::Indeterminate;
                     }
                     $meta = true;
@@ -75,13 +75,19 @@ final class AvifStillProbe
         return $meta && $data ? ImageAnimation::Still : ImageAnimation::Indeterminate;
     }
 
-    private function meta(ImageContainerCursor $c, int $length): bool
+    private function meta(ImageContainerCursor $c, int $length, bool $orientationNeutral): bool
     {
         if ($length < 4 || $c->take(4) !== "\0\0\0\0") {
             return false;
         }
 
         $seen = [];
+        $primary = null;
+        $items = [];
+        $properties = [];
+        $associations = [];
+        $references = [];
+        $neutral = new AvifNeutralProperties();
         for ($left = $length - 4; $left > 0;) {
             [$type, $payload] = $this->box($c, $left);
             $left -= $payload + 8;
@@ -117,6 +123,16 @@ final class AvifStillProbe
                 if ($id === 0) {
                     return false;
                 }
+                $primary = $id;
+                $payload = 0;
+            } elseif ($orientationNeutral && $type === 'iinf') {
+                $items = $neutral->items($c, $payload);
+                $payload = 0;
+            } elseif ($orientationNeutral && $type === 'iprp') {
+                [$properties, $associations] = $neutral->properties($c, $payload);
+                $payload = 0;
+            } elseif ($orientationNeutral && $type === 'iref') {
+                $references = $neutral->references($c, $payload);
                 $payload = 0;
             } elseif ($type !== 'idat' && $payload < 4) {
                 return false;
@@ -126,22 +142,13 @@ final class AvifStillProbe
 
         // A primary image can have tiles, alpha or other auxiliary items.
         // Do not count iinf items as frames; their links are not parsed here.
-        return isset($seen['hdlr'], $seen['pitm'], $seen['iloc'], $seen['iinf'], $seen['iprp']);
+        return isset($seen['hdlr'], $seen['pitm'], $seen['iloc'], $seen['iinf'], $seen['iprp'])
+            && (!$orientationNeutral || $neutral->qualifies($primary, $items, $properties, $associations, $references));
     }
 
     /** @return array{string,int} box type and payload bytes within its parent */
     private function box(ImageContainerCursor $c, int $parentRemaining): array
     {
-        if ($parentRemaining < 8 || $parentRemaining > $c->remaining()) {
-            throw new \UnexpectedValueException();
-        }
-        $header = $c->take(8);
-        $size = unpack('N', $header)[1];
-        // Intentionally qualify only ordinary explicit 32-bit box sizes.
-        // Extended sizes and size-to-end semantics fail closed.
-        if ($size < 8 || $size > $parentRemaining) {
-            throw new \UnexpectedValueException();
-        }
-        return [substr($header, 4, 4), $size - 8];
+        return AvifNeutralProperties::box($c, $parentRemaining);
     }
 }

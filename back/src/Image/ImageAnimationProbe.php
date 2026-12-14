@@ -42,11 +42,11 @@ final class ImageAnimationProbe
                 'image/gif' => $this->gif($cursor),
                 'image/webp' => $this->webp($cursor, $orientationNeutral),
                 'image/jpeg' => (new JpegStillProbe())->inspect($cursor),
-                'image/avif' => (new AvifStillProbe())->inspect($cursor),
+                'image/avif' => (new AvifStillProbe())->inspect($cursor, $orientationNeutral),
                 default => ImageAnimation::Indeterminate,
             };
             if ($orientationNeutral && $result === ImageAnimation::Still
-                && in_array($upload->mimeType, ['image/jpeg', 'image/avif'], true)) {
+                && $upload->mimeType === 'image/jpeg') {
                 return ImageAnimation::Indeterminate;
             }
             return $result;
