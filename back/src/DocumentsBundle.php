@@ -48,7 +48,10 @@ final class DocumentsBundle extends AbstractBundle
         $builder->register(DocumentErrorTranslator::class)->setAutowired(true);
         $builder->register(DocumentRecovery::class)->setAutowired(true);
 
-        // Image policy Settings wiring is intentionally deferred until its
-        // dedicated ROLE_DEV administration and native catalogue are qualified.
+        $builder->register(\SymSvel\Module\Documents\Image\Settings\ImagePolicyDefinitionProvider::class)
+            ->addTag('symsvel.settings.definition_provider');
+        $builder->register(\SymSvel\Module\Documents\Image\Settings\ImagePolicySettings::class)->setAutowired(true);
+        $builder->register(\SymSvel\Module\Documents\Controller\BoImagePolicyController::class)->setAutowired(true)
+            ->addTag('controller.service_arguments');
     }
 }

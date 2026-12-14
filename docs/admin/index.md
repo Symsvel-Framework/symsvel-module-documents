@@ -38,3 +38,6 @@ FR : les formats d’images configurables dans Settings sont en cours de dévelo
 FR : la configuration sera enregistrée en une opération atomique, pas en champs indépendants. Aucun réglage BO n’est encore activé. EN: the configuration will be saved as one atomic operation, not independent fields. No BO settings are enabled yet.
 
 FR : le paramètre natif de configuration est préparé, mais non activé avant qualification du panneau ROLE_DEV et de son contrôle d'accès. EN: native configuration parameter is prepared but not enabled until the ROLE_DEV panel and its authorization are qualified.
+
+FR : le point d'administration dédié des formats d’images est en qualification dans la branche de développement. Même un administrateur disposant des ACL Settings ne peut y accéder sans ROLE_DEV. Le panneau BO n'est pas encore livré ; aucun changement des imports existants.
+EN: dedicated image format administration is being qualified on the development branch. Even administrators with Settings ACLs cannot access it without ROLE_DEV. The BO panel has not yet been delivered; existing imports remain unchanged.

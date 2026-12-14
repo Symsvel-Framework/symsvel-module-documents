@@ -1,7 +1,10 @@
 {
     "schema": 1,
     "name": "Documents",
-    "dependencies": {},
+    "dependencies": {
+        "acls": "*",
+        "settings": "*"
+    },
     "tables": [
         "symsvel_documents",
         "symsvel_document_deletions"

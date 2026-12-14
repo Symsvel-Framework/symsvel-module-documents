@@ -26,6 +26,7 @@ final class ImagePolicyDefinitionProvider implements SettingDefinitionProviderIn
             blocking: false,
             description: 'documents.image_policy.description',
             editable: false,
+            moduleManaged: true,
             defaultValue: ImagePolicyCodec::encode(new ImagePolicy()),
         );
     }

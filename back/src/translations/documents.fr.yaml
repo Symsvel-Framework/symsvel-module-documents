@@ -35,3 +35,5 @@ documents.upload.invalid_image_policy: 'Configuration des formats d’images inv
 documents.upload.invalid_image: 'Image invalide.'
 documents.upload.image_dimensions: 'L’image dépasse les dimensions maximales autorisées.'
 documents.upload.image_confirmation_required: 'Certaines déclinaisons sont trop grandes pour cette image. Confirmez son importation avec les originaux pour ces formats.'
+documents.image_policy.label: 'Formats d’images'
+documents.image_policy.description: 'Configurer les limites d’importation et les déclinaisons d’images.'
