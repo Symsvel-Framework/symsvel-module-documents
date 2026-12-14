@@ -62,7 +62,7 @@ final class ImagePolicySettingsTest extends TestCase
                 };
             });
             $controller = new BoImagePolicyController($gate, $settings);
-            $policy = new ImagePolicy(maxWidth: 5000);
+            $policy = new ImagePolicy(maxWidth: 5000, coverMaxWidth: 2560);
             $payload = ['policy' => $policy->toArray(), 'revision' => $initial['revision']];
             $request = static fn (string $method, string $role, array $data = []) => Request::create(
                 '/apibo/documents/image-policy', $method, server: ['CONTENT_TYPE' => 'application/json', 'HTTP_X_TEST_ROLE' => $role],
@@ -78,6 +78,9 @@ final class ImagePolicySettingsTest extends TestCase
             self::assertTrue($response->headers->hasCacheControlDirective('no-store'));
             self::assertSame($initial['revision'], json_decode($response->getContent(), true, 8, JSON_THROW_ON_ERROR)['data']['revision']);
             self::assertSame(400, $controller->replace($request('PUT', 'ROLE_DEV', ['policy'=>[], 'revision'=>$initial['revision']]))->getStatusCode());
+            $legacy = $payload;
+            unset($legacy['policy']['coverMaxWidth']);
+            self::assertSame(400, $controller->replace($request('PUT', 'ROLE_DEV', $legacy))->getStatusCode());
             self::assertSame(200, $controller->replace($request('PUT', 'ROLE_DEV', $payload))->getStatusCode());
             $em->clear();
             $updated = $settings->snapshot();

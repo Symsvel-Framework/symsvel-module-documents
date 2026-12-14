@@ -28,6 +28,14 @@ final class ImagePolicyCodec
             throw new \InvalidArgumentException('documents.upload.invalid_image_policy');
         }
 
+        // Explicit compatibility for the exact previous persisted schema.
+        // Do not repair malformed values or accept partial administrative PUTs.
+        // The next successful CAS replacement writes the complete new schema.
+        if (count($data) === 4 && !array_key_exists('coverMaxWidth', $data)
+            && array_key_exists('maxWidth', $data) && array_key_exists('maxHeight', $data)
+            && array_key_exists('maxBytes', $data) && array_key_exists('presets', $data)) {
+            $data['coverMaxWidth'] = ImagePolicy::DEFAULT_COVER_MAX_WIDTH;
+        }
         return ImagePolicy::fromArray($data);
     }
 }

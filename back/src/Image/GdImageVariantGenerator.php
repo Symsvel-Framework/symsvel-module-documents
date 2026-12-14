@@ -24,6 +24,7 @@ final class GdImageVariantGenerator
         int $maxOutputBytes,
         bool $confirmed,
         ?int $businessMaxBytes = null,
+        ImageUsage $usage = ImageUsage::Gallery,
     ): array {
         if ($maxOutputBytes < 1 || $maxOutputBytes > 256 * 1024 * 1024) {
             throw new \InvalidArgumentException('documents.upload.invalid_image_policy');
@@ -32,7 +33,7 @@ final class GdImageVariantGenerator
         $budget->assertFits($header, $source->size, PhpMemoryHeadroom::current());
         $orientation = (new ImageOrientationProbe())->inspect($source);
         $dimensions = $orientation->dimensions($header, $policy);
-        $plan = ImageImportPlan::forImage($policy, $dimensions['width'], $dimensions['height'], $source->size, $businessMaxBytes);
+        $plan = ImageImportPlan::forImage($policy, $dimensions['width'], $dimensions['height'], $source->size, $businessMaxBytes, $usage);
         $plan->assertConfirmed($confirmed);
 
         // Experimental encoding policy, not a decision for public delivery.

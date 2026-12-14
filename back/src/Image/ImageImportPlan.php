@@ -17,9 +17,10 @@ final readonly class ImageImportPlan
     private function __construct(
         public array $variants,
         public array $insufficient,
+        public ImageUsage $usage,
     ) {}
 
-    public static function forImage(ImagePolicy $policy, int $width, int $height, int $bytes, ?int $businessMaxBytes = null): self
+    public static function forImage(ImagePolicy $policy, int $width, int $height, int $bytes, ?int $businessMaxBytes = null, ImageUsage $usage = ImageUsage::Gallery): self
     {
         if ($width < 1 || $height < 1 || $bytes < 1 || ($businessMaxBytes !== null && $businessMaxBytes < 1)) {
             throw new \InvalidArgumentException('documents.upload.invalid_image');
@@ -29,6 +30,19 @@ final readonly class ImageImportPlan
         }
         if ($width > $policy->maxWidth || $height > $policy->maxHeight) {
             throw new \InvalidArgumentException('documents.upload.image_dimensions');
+        }
+
+        if ($usage === ImageUsage::Cover) {
+            // Width is a ceiling, not a required minimum. No fixed aspect
+            // ratio or warning for a smaller original. The cover slot is
+            // scoped by usage and never aliases a gallery-cover generation.
+            $targetWidth = min($width, $policy->coverMaxWidth);
+            $targetHeight = max(1, intdiv($height * $targetWidth, $width));
+            return new self(['cover'=>[
+                'mode'=>$targetWidth === $width ? 'original' : 'generate',
+                'width'=>$targetWidth,
+                'height'=>$targetHeight,
+            ]], [], $usage);
         }
 
         $variants = [];
@@ -61,7 +75,7 @@ final readonly class ImageImportPlan
                 'height'=>$targetHeight,
             ];
         }
-        return new self($variants, $insufficient);
+        return new self($variants, $insufficient, $usage);
     }
 
     public function requiresConfirmation(): bool

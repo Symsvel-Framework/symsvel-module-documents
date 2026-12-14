@@ -7,6 +7,7 @@ namespace SymSvel\Module\Documents\Tests\Unit;
 use PHPUnit\Framework\TestCase;
 use SymSvel\Module\Documents\Image\ImagePolicy;
 use SymSvel\Module\Documents\Image\ImageImportPlan;
+use SymSvel\Module\Documents\Image\ImageUsage;
 use Symfony\Component\Yaml\Yaml;
 
 final class ImageImportPlanTest extends TestCase
@@ -51,6 +52,39 @@ final class ImageImportPlanTest extends TestCase
         self::assertSame(['modal'], $wide->insufficient);
         $narrow = ImageImportPlan::forImage(new ImagePolicy(), 1000, 3000, 1024);
         self::assertSame(['mode'=>'original','width'=>1000,'height'=>3000], $narrow->variants['cover']);
+    }
+
+    public function testCoverUsageHasOneWidthBoundedOutputWithoutGalleryWarnings(): void
+    {
+        $presets = (new ImagePolicy())->presets;
+        $presets['cover']['active'] = false;
+        $policy = new ImagePolicy(presets: $presets);
+        foreach ([
+            [3840,960,1920,480,'generate'],
+            [2560,800,1920,600,'generate'],
+            [2400,1800,1920,1440,'generate'],
+            [2400,3600,1920,2880,'generate'],
+            [1200,300,1200,300,'original'],
+            [1920,480,1920,480,'original'],
+        ] as [$width,$height,$outWidth,$outHeight,$mode]) {
+            $plan = ImageImportPlan::forImage($policy, $width, $height, 1024, usage: ImageUsage::Cover);
+            self::assertSame(ImageUsage::Cover, $plan->usage);
+            self::assertSame(['cover'=>['mode'=>$mode,'width'=>$outWidth,'height'=>$outHeight]], $plan->variants);
+            self::assertFalse($plan->requiresConfirmation());
+            $plan->assertConfirmed(false);
+        }
+        $gallery = ImageImportPlan::forImage($policy, 3840, 960, 1024);
+        self::assertSame(ImageUsage::Gallery, $gallery->usage);
+        self::assertSame(ImagePolicy::PRESETS, array_keys($gallery->variants));
+        self::assertSame('disabled', $gallery->variants['cover']['mode']);
+        $custom = ImageImportPlan::forImage(new ImagePolicy(coverMaxWidth: 1280), 2560, 800, 1024, usage: ImageUsage::Cover);
+        self::assertSame(['mode'=>'generate','width'=>1280,'height'=>400], $custom->variants['cover']);
+    }
+
+    public function testCoverDoesNotBypassHardImportLimits(): void
+    {
+        $this->expectExceptionMessage('documents.upload.image_dimensions');
+        ImageImportPlan::forImage(new ImagePolicy(), 6001, 200, 1024, usage: ImageUsage::Cover);
     }
 
     public function testHardLimitsAndStricterBusinessPolicy(): void

@@ -89,3 +89,9 @@ EN: preliminary qualification of the protected variant workspace, integrity chec
 
 FR : premier générateur physique expérimental des seules déclinaisons nécessaires, sans recadrage ni agrandissement, original inchangé. Les limites de sortie et le choix final des codecs restent à qualifier ; aucune activation des imports.
 EN: first experimental physical generator for required variants only, without crop or upscale, unchanged original. Output limits and final codec choice remain to qualify; imports not enabled.
+
+## Images de couverture et galerie / Cover images and gallery
+
+FR : le panneau Formats d'images distingue désormais les limites d'import communes, la largeur maximale de couverture (1920 px par défaut) et les quatre déclinaisons configurables de galerie. Une couverture conserve ses proportions, n'est jamais agrandie et ne génère au plus qu'une déclinaison ; les galeries gardent les quatre presets. La largeur de couverture est indépendante du preset Cover de galerie. Les paramètres restent réservés au ROLE_DEV et ne régénèrent pas automatiquement les fichiers. Le traitement par usage n'est pas encore raccordé aux imports.
+
+EN: the Image formats panel now separates shared import limits, maximum cover-image width (1920 px default), and four configurable gallery variants. Cover images preserve their aspect ratio, are never enlarged and generate at most one variant; galleries retain the four presets. Cover-image width is independent of the gallery Cover preset. Settings remain ROLE_DEV-only and never automatically regenerate files. Usage-specific processing is not yet connected to imports.

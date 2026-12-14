@@ -8,6 +8,7 @@ namespace SymSvel\Module\Documents\Image;
 final readonly class ImagePolicy
 {
     public const PRESETS = ['thumbnail', 'list', 'cover', 'modal'];
+    public const DEFAULT_COVER_MAX_WIDTH = 1920;
 
     /** @param array<string, array{width:int,height:int,active:bool}> $presets */
     public function __construct(
@@ -20,11 +21,13 @@ final readonly class ImagePolicy
             'cover' => ['width'=>1600,'height'=>900,'active'=>true],
             'modal' => ['width'=>1920,'height'=>1080,'active'=>true],
         ],
+        public int $coverMaxWidth = self::DEFAULT_COVER_MAX_WIDTH,
     ) {
         // Explicit integer bounds keep planning arithmetic safe. Actual decode
         // memory/resource limits are a separate, mandatory generation gate.
         if ($maxWidth < 1 || $maxWidth > 32768 || $maxHeight < 1 || $maxHeight > 32768
             || $maxBytes < 1 || $maxBytes > 256 * 1024 * 1024
+            || $coverMaxWidth < 1 || $coverMaxWidth > 32768
             || count($presets) !== count(self::PRESETS)) {
             throw new \InvalidArgumentException('documents.upload.invalid_image_policy');
         }
@@ -43,7 +46,8 @@ final readonly class ImagePolicy
     /** Exact, uncoerced policy representation for storage and administration. */
     public static function fromArray(array $data): self
     {
-        if (count($data) !== 4
+        if (count($data) !== 5
+            || !is_int($data['coverMaxWidth'] ?? null)
             || !is_int($data['maxWidth'] ?? null)
             || !is_int($data['maxHeight'] ?? null)
             || !is_int($data['maxBytes'] ?? null)
@@ -52,17 +56,17 @@ final readonly class ImagePolicy
         }
         // Normalize key order for stable serialization, without accepting
         // unknown keys or coercing strings, floats and booleans to integers.
-        $policy = new self($data['maxWidth'], $data['maxHeight'], $data['maxBytes'], $data['presets']);
+        $policy = new self($data['maxWidth'], $data['maxHeight'], $data['maxBytes'], $data['presets'], $data['coverMaxWidth']);
         $presets = [];
         foreach (self::PRESETS as $name) {
             $preset = $policy->preset($name);
             $presets[$name] = ['width'=>$preset['width'], 'height'=>$preset['height'], 'active'=>$preset['active']];
         }
 
-        return new self($policy->maxWidth, $policy->maxHeight, $policy->maxBytes, $presets);
+        return new self($policy->maxWidth, $policy->maxHeight, $policy->maxBytes, $presets, $policy->coverMaxWidth);
     }
 
-    /** @return array{maxWidth:int,maxHeight:int,maxBytes:int,presets:array<string,array{width:int,height:int,active:bool}>} */
+    /** @return array{maxWidth:int,maxHeight:int,maxBytes:int,coverMaxWidth:int,presets:array<string,array{width:int,height:int,active:bool}>} */
     public function toArray(): array
     {
         $presets = [];
@@ -70,7 +74,7 @@ final readonly class ImagePolicy
             $preset = $this->preset($name);
             $presets[$name] = ['width'=>$preset['width'], 'height'=>$preset['height'], 'active'=>$preset['active']];
         }
-        return ['maxWidth'=>$this->maxWidth, 'maxHeight'=>$this->maxHeight, 'maxBytes'=>$this->maxBytes, 'presets'=>$presets];
+        return ['maxWidth'=>$this->maxWidth, 'maxHeight'=>$this->maxHeight, 'maxBytes'=>$this->maxBytes, 'coverMaxWidth'=>$this->coverMaxWidth, 'presets'=>$presets];
     }
 
     /** @return array{width:int,height:int,active:bool} */

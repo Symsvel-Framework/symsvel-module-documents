@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 const initial = {
-  maxWidth: 6000, maxHeight: 6000, maxBytes: 10 * 1024 * 1024,
+  maxWidth: 6000, maxHeight: 6000, maxBytes: 10 * 1024 * 1024, coverMaxWidth: 1920,
   presets: {
     thumbnail: { width: 160, height: 160, active: true },
     list: { width: 480, height: 360, active: true },
@@ -28,7 +28,7 @@ for (const mode of ['save', 'conflict', 'denied'] as const) {
       writes++;
       expect(route.request().method()).toBe('PUT');
       const body = route.request().postDataJSON();
-      expect(body).toEqual({ revision, policy: { ...initial, maxBytes: 12 * 1024 * 1024, presets: { ...initial.presets, list: { ...initial.presets.list, active: false } } } });
+      expect(body).toEqual({ revision, policy: { ...initial, maxBytes: 12 * 1024 * 1024, coverMaxWidth: 2560, presets: { ...initial.presets, list: { ...initial.presets.list, active: false } } } });
       if (mode === 'conflict') {
         revision = 'b'.repeat(64);
         return route.fulfill({ status: 409, json: { error: { code: 'image_policy_conflict' } } });
@@ -51,11 +51,16 @@ for (const mode of ['save', 'conflict', 'denied'] as const) {
     await panel.locator('summary').click();
     const weight = panel.locator('#image-max-mib');
     await expect(weight).toHaveValue('10');
+    const coverWidth = panel.locator('#image-cover-max-width');
+    await expect(coverWidth).toHaveValue('1920');
     const save = panel.getByRole('button', { name: /Enregistrer les paramètres d’images|Save image settings/ });
     await expect(save).toBeDisabled();
     await weight.fill('0');
     await expect(save).toBeDisabled();
     await weight.fill('12');
+    await coverWidth.fill('0');
+    await expect(save).toBeDisabled();
+    await coverWidth.fill('2560');
     await panel.locator('[data-image-preset="list"] input[type=checkbox]').uncheck();
     await expect(save).toBeEnabled();
     expect(writes).toBe(0);
@@ -67,10 +72,12 @@ for (const mode of ['save', 'conflict', 'denied'] as const) {
       await expect(weight).toBeDisabled();
       await panel.getByRole('button', { name: /Recharger les paramètres enregistrés|Reload saved settings/ }).click();
       await expect(weight).toHaveValue('10');
+      await expect(coverWidth).toHaveValue('1920');
       await expect(weight).toBeEnabled();
     } else {
       await expect(panel.getByText(/Paramètres d’images enregistrés|Image settings saved/)).toBeVisible();
       await expect(weight).toHaveValue('12');
+      await expect(coverWidth).toHaveValue('2560');
     }
     expect(writes).toBe(1);
   });

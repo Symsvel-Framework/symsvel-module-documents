@@ -117,6 +117,13 @@
         </div>
       </fieldset>
       <fieldset disabled={loading || saving || conflict}>
+        <legend>{t('policyCoverImage')}</legend>
+        <div class="dimensions">
+          <label class="bo-field" for="image-cover-max-width"><span>{t('policyMaxWidth')}</span><input id="image-cover-max-width" type="number" min="1" max="32768" step="1" required bind:value={draft.coverMaxWidth} /></label>
+        </div>
+        <p>{t('policyCoverNote')}</p>
+      </fieldset>
+      <fieldset disabled={loading || saving || conflict}>
         <legend>{t('policyVariants')}</legend>
         <div class="presets">
           {#each presetNames as name (name)}

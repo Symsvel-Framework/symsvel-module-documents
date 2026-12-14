@@ -10,6 +10,7 @@ use SymSvel\Module\Documents\Image\GdCapabilities;
 use SymSvel\Module\Documents\Image\GdImageVariantGenerator;
 use SymSvel\Module\Documents\Image\ImageDecodeBudget;
 use SymSvel\Module\Documents\Image\ImagePolicy;
+use SymSvel\Module\Documents\Image\ImageUsage;
 use SymSvel\Module\Documents\Upload\PreparedUpload;
 use SymSvel\Module\Documents\Upload\UploadPreparer;
 use SymSvel\Module\Documents\UploadPolicy;
@@ -57,6 +58,38 @@ final class GdImageVariantGeneratorTest extends TestCase
             self::assertSame($original, stream_get_contents($source->stream()));
         } finally {
             foreach ($result['outputs'] as $output) {
+                $output->close();
+            }
+            $source->close();
+        }
+    }
+
+    public function testSameOriginalCanBeGeneratedForBothUsages(): void
+    {
+        $source = $this->fixture('png');
+        $generator = new GdImageVariantGenerator();
+        $policy = new ImagePolicy(presets: $this->policy()->presets, coverMaxWidth: 40);
+        $gallery = $generator->generate($source, $policy, $this->budget(), 1024*1024, false);
+        try {
+            $cover = $generator->generate($source, $policy, $this->budget(), 1024*1024, false, usage: ImageUsage::Cover);
+            try {
+                self::assertSame(['thumbnail','list'], array_keys($gallery['outputs']));
+                self::assertSame(ImageUsage::Gallery, $gallery['plan']->usage);
+                self::assertSame(ImageUsage::Cover, $cover['plan']->usage);
+                self::assertSame(['cover'], array_keys($cover['outputs']));
+                $bytes = stream_get_contents($cover['outputs']['cover']->stream());
+                self::assertSame([40,30], array_slice(getimagesizefromstring($bytes), 0, 2));
+                $small = $generator->generate($source, new ImagePolicy(), $this->budget(), 1024*1024, false, usage: ImageUsage::Cover);
+                self::assertSame([], $small['outputs']);
+                self::assertSame('original', $small['plan']->variants['cover']['mode']);
+                self::assertSame($source->sha256, hash('sha256', stream_get_contents($source->stream())));
+            } finally {
+                foreach ($cover['outputs'] as $output) {
+                    $output->close();
+                }
+            }
+        } finally {
+            foreach ($gallery['outputs'] as $output) {
                 $output->close();
             }
             $source->close();
