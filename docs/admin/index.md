@@ -62,3 +62,6 @@ EN: editable dimension and weight limits do not guarantee that an image can be p
 
 FR : banc de qualification GD isolé sous Linux ajouté à la CI pour mesurer les ressources consommées. Ses plafonds ne sont pas ceux des installations en production ; aucun changement d’import ni de prérequis serveur.
 EN: an isolated Linux GD resource qualification bench is added to CI. Its limits are not production defaults; no upload or server prerequisite changes.
+
+FR : qualification structurelle JPEG fixe (standard et progressif) en cours ; les fichiers multipictures ou ambigus restent exclus du futur traitement fixe tant qu'ils ne sont pas qualifiés. Aucun changement de comportement des imports.
+EN: still JPEG structural qualification (baseline and progressive) underway; multipicture or ambiguous files remain excluded from future still processing until qualified. No upload behaviour change.

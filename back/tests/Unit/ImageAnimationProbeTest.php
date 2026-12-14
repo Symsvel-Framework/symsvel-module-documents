@@ -13,6 +13,7 @@ use SymSvel\Module\Documents\Upload\PreparedUpload;
 
 final class ImageAnimationProbeTest extends TestCase
 {
+    private const JPEG = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAACAAMDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDn6KKK80/Tj//Z';
     private const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAEElEQVR4nGP8zwAFTDAGAwATKQED8NgHhAAAAABJRU5ErkJggg==';
     private const APNG = 'iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAADAAAAAgAAAAAAAAAAAAEACgAAP7ZcWAAAABBJREFUeJxj/M8ABUwwBgMAEykBA/DYB4QAAAAaZmNUTAAAAAEAAAADAAAAAgAAAAAAAAAAAAEACgAApMW2jAAAABlmZEFUAAAAAnicY2Rg+M/AwMDAwMDEAAMAESsBAymBG8YAAAAASUVORK5CYII=';
     private const GIF = 'R0lGODdhAwACAIEAAP8AAAAAAAAAAAAAACwAAAAAAwACAAAIBgABCBwYEAA7';
@@ -22,6 +23,7 @@ final class ImageAnimationProbeTest extends TestCase
 
     public static function images(): iterable
     {
+        yield 'jpeg' => [self::JPEG, 'image/jpeg', ImageAnimation::Still];
         yield 'png' => [self::PNG, 'image/png', ImageAnimation::Still];
         yield 'apng' => [self::APNG, 'image/png', ImageAnimation::Animated];
         yield 'gif' => [self::GIF, 'image/gif', ImageAnimation::Still];
@@ -38,7 +40,7 @@ final class ImageAnimationProbeTest extends TestCase
 
     public function testTruncatedMalformedAndTrailingContainersDoNotQualifyAsStill(): void
     {
-        foreach ([[self::PNG, 'image/png'], [self::GIF, 'image/gif'], [self::WEBP, 'image/webp']] as [$encoded, $mime]) {
+        foreach ([[self::JPEG, 'image/jpeg'], [self::PNG, 'image/png'], [self::GIF, 'image/gif'], [self::WEBP, 'image/webp']] as [$encoded, $mime]) {
             $bytes = base64_decode($encoded, true);
             $this->assertProbe(substr($bytes, 0, -1), $mime, ImageAnimation::Indeterminate);
             $this->assertProbe($bytes.'tail', $mime, ImageAnimation::Indeterminate);
@@ -77,14 +79,14 @@ final class ImageAnimationProbeTest extends TestCase
         $chunk = pack('N', 0).'tEXt'.hash('crc32b', 'tEXt', true);
         $this->assertProbe(substr($png, 0, 33).str_repeat($chunk, ImageContainerCursor::MAX_OPERATIONS).substr($png, 33),
             'image/png', ImageAnimation::Indeterminate);
-        foreach (['image/jpeg','image/avif','image/svg+xml'] as $mime) {
+        foreach (['image/avif','image/svg+xml'] as $mime) {
             $this->assertProbe('unqualified', $mime, ImageAnimation::Indeterminate);
         }
     }
 
     public function testUnsupportedMimeRewindsAnAlreadyReadStreamWithoutChangingBytes(): void
     {
-        foreach (['image/jpeg', 'image/avif', 'image/svg+xml'] as $mime) {
+        foreach (['image/avif', 'image/svg+xml'] as $mime) {
             $bytes = 'unqualified';
             $stream = tmpfile();
             fwrite($stream, $bytes);
@@ -102,6 +104,52 @@ final class ImageAnimationProbeTest extends TestCase
                 $upload->close();
             }
         }
+    }
+
+    public function testJpegMultiframeAndAmbiguousMetadataFailClosed(): void
+    {
+        $jpeg = base64_decode(self::JPEG, true);
+        $segment = static fn (int $marker, string $payload): string =>
+            "\xFF".chr($marker).pack('n', strlen($payload) + 2).$payload;
+        $this->assertProbe($jpeg.$jpeg, 'image/jpeg', ImageAnimation::Indeterminate);
+        $this->assertProbe(substr($jpeg, 0, 2).$segment(0xE2, "MPF\0".str_repeat("\0", 16)).substr($jpeg, 2),
+            'image/jpeg', ImageAnimation::Indeterminate);
+        $this->assertProbe(substr($jpeg, 0, 2).$segment(0xE2, "ICC_PROFILE\0\x01\x01".'opaque').substr($jpeg, 2),
+            'image/jpeg', ImageAnimation::Still);
+        $this->assertProbe(substr($jpeg, 0, -2).$segment(0xE1, "Exif\0\0")."\xFF\xD9",
+            'image/jpeg', ImageAnimation::Indeterminate);
+        $this->assertProbe(substr($jpeg, 0, 2).$segment(0xFE, "embedded \xFF\xD9\xFF\xD8 MPF\0").substr($jpeg, 2),
+            'image/jpeg', ImageAnimation::Still);
+    }
+
+    public function testJpegEntropyScanCrossesBlockBoundaryAndIgnoresStuffing(): void
+    {
+        // Structural fixture, not a claim that the inserted entropy decodes.
+        $jpeg = base64_decode(self::JPEG, true);
+        $prefix = substr($jpeg, 0, -2);
+        $this->assertProbe($prefix.str_repeat("\x7F", 8191)."\xFF\x00\xFF\xD0".str_repeat("\x7F", 16384)."\xFF\xD9",
+            'image/jpeg', ImageAnimation::Still);
+        $this->assertProbe($prefix.str_repeat("\x7F", 8192)."\xFF",
+            'image/jpeg', ImageAnimation::Indeterminate);
+    }
+
+    public function testRealProgressiveJpegWithMultipleScansIsStill(): void
+    {
+        if (!function_exists('imagejpeg')) {
+            self::markTestSkipped('GD JPEG unavailable.');
+        }
+        $image = imagecreatetruecolor(64, 48);
+        imageinterlace($image, true);
+        ob_start();
+        try {
+            self::assertTrue(imagejpeg($image));
+            $jpeg = ob_get_contents();
+        } finally {
+            ob_end_clean();
+        }
+        self::assertIsString($jpeg);
+        self::assertStringContainsString("\xFF\xC2", $jpeg);
+        $this->assertProbe($jpeg, 'image/jpeg', ImageAnimation::Still);
     }
 
     public function testAmbiguousGifApplicationExtensionCannotCertifyStill(): void

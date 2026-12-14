@@ -48,6 +48,39 @@ final class ImageContainerCursor
         $this->position += $length;
     }
 
+    /**
+     * Scan entropy-coded JPEG bytes in bounded blocks until the next FF.
+     * Return positioned after that byte. The caller interprets stuffing,
+     * restart and real markers. No compressed data is retained.
+     */
+    public function skipToJpegMarkerPrefix(): void
+    {
+        while ($this->remaining() > 0) {
+            $length = min(8192, $this->remaining());
+            $this->charge($length);
+            $block = @fread($this->stream, $length);
+            if ($block === false || strlen($block) !== $length) {
+                throw new \UnexpectedValueException();
+            }
+            $offset = strpos($block, "\xFF");
+            if ($offset === false) {
+                $this->position += $length;
+                continue;
+            }
+
+            $this->position += $offset + 1;
+            $unread = $length - $offset - 1;
+            if ($unread > 0) {
+                $this->charge(0);
+                if (@fseek($this->stream, -$unread, SEEK_CUR) !== 0) {
+                    throw new \UnexpectedValueException();
+                }
+            }
+            return;
+        }
+        throw new \UnexpectedValueException();
+    }
+
     private function charge(int $length): void
     {
         if (++$this->operations > self::MAX_OPERATIONS || $length < 0 || $length > $this->remaining()) {
