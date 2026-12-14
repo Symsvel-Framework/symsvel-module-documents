@@ -38,3 +38,5 @@ documents.upload.image_confirmation_required: 'Some variants are too large for t
 documents.image_policy.label: 'Image formats'
 documents.image_policy.description: 'Configure image import limits and variants.'
 documents.upload.image_pixels: 'The image exceeds the permitted pixel count.'
+documents.upload.image_codec_unavailable: 'The required image codec is unavailable.'
+documents.upload.invalid_image_orientation: 'The image orientation could not be determined safely.'

@@ -50,3 +50,6 @@ EN: on the qualification branch, developers access Image formats in Settings (RO
 
 FR : analyse préalable des en-têtes en cours de qualification ; aucune modification du comportement des imports. Les limites de sécurité du décodeur seront indépendantes des dimensions configurables et ne pourront pas être contournées par une confirmation.
 EN: preliminary image header inspection is being qualified; existing import behaviour remains unchanged. Decoder safety limits will be independent of configurable dimensions and cannot be bypassed by confirmation.
+
+FR : qualification technique des orientations JPEG et des codecs natifs en cours. Les originaux et animations ne sont pas modifiés ; aucune génération de déclinaison n’est encore activée.
+EN: technical qualification of JPEG orientations and native codecs is underway. Originals and animations remain unchanged; variant generation is not enabled yet.

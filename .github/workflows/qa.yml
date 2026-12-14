@@ -8,9 +8,11 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'
-          extensions: pdo_sqlite, intl, fileinfo, pcntl, posix
+          extensions: pdo_sqlite, intl, fileinfo, pcntl, posix, gd, exif
       - run: composer install --no-interaction --prefer-dist
       - run: composer qa
+        env:
+          SYMSVEL_DOCUMENTS_QUALIFY_GD: '1'
       - run: php tests/recipe-contract.php
       - name: Qualify native storage with distinct Linux accounts
         run: |
