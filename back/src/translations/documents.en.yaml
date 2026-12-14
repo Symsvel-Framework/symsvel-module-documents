@@ -49,3 +49,5 @@ documents.upload.image_lock_unavailable: 'Image processing is temporarily unavai
 documents.upload.image_worker_limits_unavailable: 'Safe image worker resource limits could not be established.'
 documents.upload.image_worker_failed: 'The image processing operation could not be completed safely.'
 documents.upload.image_worker_timeout: 'The image processing time limit was exceeded.'
+documents.upload.image_workspace_unavailable: 'The image processing workspace is unavailable or requires reconciliation.'
+documents.upload.image_worker_result_invalid: 'The image processing result could not be verified.'

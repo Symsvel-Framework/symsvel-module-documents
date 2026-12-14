@@ -49,3 +49,5 @@ documents.upload.image_lock_unavailable: 'Le traitement des images est temporair
 documents.upload.image_worker_limits_unavailable: 'Impossible d’établir les limites de ressources du processus de traitement d’images.'
 documents.upload.image_worker_failed: 'Le traitement de l’image n’a pas pu être terminé de manière sûre.'
 documents.upload.image_worker_timeout: 'La durée maximale du traitement de l’image a été dépassée.'
+documents.upload.image_workspace_unavailable: 'L’espace de travail du traitement d’images est indisponible ou nécessite une réconciliation.'
+documents.upload.image_worker_result_invalid: 'Impossible de vérifier le résultat du traitement d’images.'

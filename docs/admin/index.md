@@ -83,3 +83,6 @@ EN: experimental Linux qualification of native dedicated processing-process ceil
 
 FR : supervision expérimentale du processus de traitement, sans activation dans les imports. Les erreurs et délais de traitement sont traduits ; aucune sortie technique brute ne doit être affichée.
 EN: experimental processing-process supervision, not enabled for imports. Processing errors and timeouts are translated; raw technical output must not be displayed.
+
+FR : qualification préparatoire de l'espace de travail protégé des déclinaisons, avec contrôle d'intégrité et nettoyage explicite après traitement. Aucun média public ni changement des imports existants.
+EN: preliminary qualification of the protected variant workspace, integrity checks and explicit post-processing cleanup. No public media or change to existing uploads.
