@@ -86,3 +86,6 @@ EN: experimental processing-process supervision, not enabled for imports. Proces
 
 FR : qualification préparatoire de l'espace de travail protégé des déclinaisons, avec contrôle d'intégrité et nettoyage explicite après traitement. Aucun média public ni changement des imports existants.
 EN: preliminary qualification of the protected variant workspace, integrity checks and explicit post-processing cleanup. No public media or change to existing uploads.
+
+FR : premier générateur physique expérimental des seules déclinaisons nécessaires, sans recadrage ni agrandissement, original inchangé. Les limites de sortie et le choix final des codecs restent à qualifier ; aucune activation des imports.
+EN: first experimental physical generator for required variants only, without crop or upscale, unchanged original. Output limits and final codec choice remain to qualify; imports not enabled.
