@@ -40,6 +40,39 @@ final readonly class ImagePolicy
         }
     }
 
+    /** Exact, uncoerced policy representation for storage and administration. */
+    public static function fromArray(array $data): self
+    {
+        if (count($data) !== 4
+            || !is_int($data['maxWidth'] ?? null)
+            || !is_int($data['maxHeight'] ?? null)
+            || !is_int($data['maxBytes'] ?? null)
+            || !is_array($data['presets'] ?? null)) {
+            throw new \InvalidArgumentException('documents.upload.invalid_image_policy');
+        }
+        // Normalize key order for stable serialization, without accepting
+        // unknown keys or coercing strings, floats and booleans to integers.
+        $policy = new self($data['maxWidth'], $data['maxHeight'], $data['maxBytes'], $data['presets']);
+        $presets = [];
+        foreach (self::PRESETS as $name) {
+            $preset = $policy->preset($name);
+            $presets[$name] = ['width'=>$preset['width'], 'height'=>$preset['height'], 'active'=>$preset['active']];
+        }
+
+        return new self($policy->maxWidth, $policy->maxHeight, $policy->maxBytes, $presets);
+    }
+
+    /** @return array{maxWidth:int,maxHeight:int,maxBytes:int,presets:array<string,array{width:int,height:int,active:bool}>} */
+    public function toArray(): array
+    {
+        $presets = [];
+        foreach (self::PRESETS as $name) {
+            $preset = $this->preset($name);
+            $presets[$name] = ['width'=>$preset['width'], 'height'=>$preset['height'], 'active'=>$preset['active']];
+        }
+        return ['maxWidth'=>$this->maxWidth, 'maxHeight'=>$this->maxHeight, 'maxBytes'=>$this->maxBytes, 'presets'=>$presets];
+    }
+
     /** @return array{width:int,height:int,active:bool} */
     public function preset(string $name): array
     {
