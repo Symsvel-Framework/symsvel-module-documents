@@ -77,3 +77,6 @@ EN: preliminary qualification of still AVIF without declared rotation, mirror or
 
 FR : garde-fou préparatoire de concurrence locale pour les traitements d'images, sans activation dans les imports. Le futur traitement ne devra pas saturer les ressources par des décodages simultanés ; le périmètre d'admission et les limites effectives restent à qualifier.
 EN: preliminary local image-processing concurrency guard, not enabled for imports. Future processing must avoid saturating resources through simultaneous decodes; admission scope and effective limits remain to qualify.
+
+FR : qualification expérimentale sous Linux des plafonds natifs d'un processus de traitement dédié. Aucun paramètre ni prérequis nouveau imposé en production ; aucun changement des imports existants.
+EN: experimental Linux qualification of native dedicated processing-process ceilings. No new production settings or requirements; existing uploads unchanged.

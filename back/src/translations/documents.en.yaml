@@ -46,3 +46,4 @@ documents.upload.image_memory: 'The image exceeds the available processing memor
 documents.upload.image_memory_unavailable: 'The image processing memory budget could not be established.'
 documents.upload.image_processing_busy: 'An image is already being processed. Please try again later.'
 documents.upload.image_lock_unavailable: 'Image processing is temporarily unavailable.'
+documents.upload.image_worker_limits_unavailable: 'Safe image worker resource limits could not be established.'

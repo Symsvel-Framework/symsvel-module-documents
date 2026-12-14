@@ -46,3 +46,4 @@ documents.upload.image_memory: 'L’image dépasse le budget mémoire disponible
 documents.upload.image_memory_unavailable: 'Impossible de déterminer le budget mémoire de traitement de l’image.'
 documents.upload.image_processing_busy: 'Une image est déjà en cours de traitement. Réessayez ultérieurement.'
 documents.upload.image_lock_unavailable: 'Le traitement des images est temporairement indisponible.'
+documents.upload.image_worker_limits_unavailable: 'Impossible d’établir les limites de ressources du processus de traitement d’images.'
