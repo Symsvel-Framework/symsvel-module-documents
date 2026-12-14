@@ -37,3 +37,4 @@ documents.upload.image_dimensions: 'The image exceeds the maximum permitted dime
 documents.upload.image_confirmation_required: 'Some variants are too large for this image. Confirm import using the original for those formats.'
 documents.image_policy.label: 'Image formats'
 documents.image_policy.description: 'Configure image import limits and variants.'
+documents.upload.image_pixels: 'The image exceeds the permitted pixel count.'
