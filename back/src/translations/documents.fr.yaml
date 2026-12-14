@@ -40,3 +40,5 @@ documents.image_policy.description: 'Configurer les limites d’importation et l
 documents.upload.image_pixels: 'L’image dépasse le nombre maximal de pixels autorisé.'
 documents.upload.image_codec_unavailable: 'Le codec d’image requis est indisponible.'
 documents.upload.invalid_image_orientation: 'Impossible de déterminer l’orientation de l’image de manière sûre.'
+documents.upload.image_animation: 'Les images animées ne peuvent pas être traitées comme des images fixes.'
+documents.upload.image_animation_indeterminate: 'Impossible de déterminer de manière sûre si l’image est fixe.'

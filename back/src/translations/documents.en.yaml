@@ -40,3 +40,5 @@ documents.image_policy.description: 'Configure image import limits and variants.
 documents.upload.image_pixels: 'The image exceeds the permitted pixel count.'
 documents.upload.image_codec_unavailable: 'The required image codec is unavailable.'
 documents.upload.invalid_image_orientation: 'The image orientation could not be determined safely.'
+documents.upload.image_animation: 'Animated images cannot be processed as still images.'
+documents.upload.image_animation_indeterminate: 'The still-image status could not be established safely.'

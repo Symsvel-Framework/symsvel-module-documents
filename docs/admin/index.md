@@ -53,3 +53,6 @@ EN: preliminary image header inspection is being qualified; existing import beha
 
 FR : qualification technique des orientations JPEG et des codecs natifs en cours. Les originaux et animations ne sont pas modifiés ; aucune génération de déclinaison n’est encore activée.
 EN: technical qualification of JPEG orientations and native codecs is underway. Originals and animations remain unchanged; variant generation is not enabled yet.
+
+FR : détection préparatoire des animations PNG, GIF et WebP, sans transformation ni modification des imports. Une image animée ou dont le caractère fixe n’est pas établi ne peut pas être traitée par le futur générateur fixe. Le devenir des animations dans les fonctionnalités métier reste à décider.
+EN: preliminary PNG, GIF and WebP animation detection, without transformation or upload changes. Animated images or images whose still status cannot be established cannot be processed by the future still generator. Business handling of animation remains to be decided.
