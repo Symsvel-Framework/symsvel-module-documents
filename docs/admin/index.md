@@ -56,3 +56,6 @@ EN: technical qualification of JPEG orientations and native codecs is underway. 
 
 FR : détection préparatoire des animations PNG, GIF et WebP, sans transformation ni modification des imports. Une image animée ou dont le caractère fixe n’est pas établi ne peut pas être traitée par le futur générateur fixe. Le devenir des animations dans les fonctionnalités métier reste à décider.
 EN: preliminary PNG, GIF and WebP animation detection, without transformation or upload changes. Animated images or images whose still status cannot be established cannot be processed by the future still generator. Business handling of animation remains to be decided.
+
+FR : les limites éditables de dimensions et de poids ne garantissent pas qu’une image puisse être traitée sur un hôte donné. Un budget technique indépendant de pixels et de mémoire est en cours de qualification ; les plafonds définitifs ne sont pas encore fixés. Aucun changement des imports existants.
+EN: editable dimension and weight limits do not guarantee that an image can be processed on a particular host. Independent technical pixel and memory budgets are being qualified; final ceilings are not yet set. Existing uploads remain unchanged.

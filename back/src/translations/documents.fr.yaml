@@ -42,3 +42,5 @@ documents.upload.image_codec_unavailable: 'Le codec d’image requis est indispo
 documents.upload.invalid_image_orientation: 'Impossible de déterminer l’orientation de l’image de manière sûre.'
 documents.upload.image_animation: 'Les images animées ne peuvent pas être traitées comme des images fixes.'
 documents.upload.image_animation_indeterminate: 'Impossible de déterminer de manière sûre si l’image est fixe.'
+documents.upload.image_memory: 'L’image dépasse le budget mémoire disponible pour son traitement.'
+documents.upload.image_memory_unavailable: 'Impossible de déterminer le budget mémoire de traitement de l’image.'

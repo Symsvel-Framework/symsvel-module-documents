@@ -42,3 +42,5 @@ documents.upload.image_codec_unavailable: 'The required image codec is unavailab
 documents.upload.invalid_image_orientation: 'The image orientation could not be determined safely.'
 documents.upload.image_animation: 'Animated images cannot be processed as still images.'
 documents.upload.image_animation_indeterminate: 'The still-image status could not be established safely.'
+documents.upload.image_memory: 'The image exceeds the available processing memory budget.'
+documents.upload.image_memory_unavailable: 'The image processing memory budget could not be established.'
