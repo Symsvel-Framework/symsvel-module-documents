@@ -56,25 +56,27 @@ final class ImageGenerationRepositoryTest extends TestCase
         self::assertSame([$ids[1]],$this->generations->pendingIds(1,$ids[0]));
 
         foreach ([$gallery,$cover] as $generation) {
-            try {
-                $this->generations->markReady($generation->id);
-                self::fail('Pending derivatives must block promotion.');
-            } catch (\RuntimeException $error) {
-                self::assertSame('documents.lifecycle.incomplete',$error->getMessage());
-            }
             foreach ($generation->outputs as $output) {
                 self::assertNull($this->documents->find($output->id));
                 self::assertEquals($output,$this->documents->findPending($output->id));
-                // Metadata-only fixture, no real physical promotion.
-                $this->documents->markReady($output->id);
+                try {
+                    $this->documents->markReady($output->id);
+                    self::fail('Standalone promotion must refuse generation derivatives.');
+                } catch (\RuntimeException $error) {
+                    self::assertSame('documents.lifecycle.recovery_conflict',$error->getMessage());
+                }
             }
-            $this->generations->markReady($generation->id);
+            // Metadata-only fixture; physical verification is qualified by the writer tests.
+            $this->generations->promoteVerified($generation);
+            foreach ($generation->outputs as $output) {
+                self::assertEquals($output,$this->documents->find($output->id));
+            }
             self::assertEquals($generation,$this->generations->find($generation->id));
         }
 
         $fallback = ImageGeneration::prepare($this->original,new ImagePolicy(coverMaxWidth:3840),str_repeat('c',64),ImageUsage::Cover,3840,960,false,[]);
         $this->generations->reserve($fallback);
-        $this->generations->markReady($fallback->id);
+        $this->generations->promoteVerified($fallback);
         self::assertEquals($this->original,$this->generations->find($fallback->id)->document('cover'));
         self::assertSame(5,(int)$this->connection->fetchOne('SELECT COUNT(*) FROM symsvel_documents'));
         self::assertSame([],$this->generations->pendingIds());
@@ -110,6 +112,26 @@ final class ImageGenerationRepositoryTest extends TestCase
         $this->expectException(\UnexpectedValueException::class);
         $this->expectExceptionMessage('documents.metadata.corrupt');
         $this->generations->findPending($cover->id);
+    }
+
+    public function testPromotionRollsBackEarlierDerivativesOnLaterConflict(): void
+    {
+        $generation = $this->generation(ImageUsage::Gallery);
+        $this->generations->reserve($generation);
+        // Simulate inconsistent legacy/operator metadata on the last slot.
+        $this->connection->update('symsvel_documents',['state'=>'ready'],['id'=>$generation->outputs['cover']->id]);
+        try {
+            $this->generations->promoteVerified($generation);
+            self::fail('Expected atomic promotion conflict.');
+        } catch (\RuntimeException $error) {
+            self::assertSame('documents.lifecycle.incomplete',$error->getMessage());
+        }
+        self::assertNull($this->generations->find($generation->id));
+        self::assertEquals($generation,$this->generations->findPending($generation->id));
+        foreach (['thumbnail','list'] as $slot) {
+            self::assertNull($this->documents->find($generation->outputs[$slot]->id));
+            self::assertEquals($generation->outputs[$slot],$this->documents->findPending($generation->outputs[$slot]->id));
+        }
     }
 
     private function generation(ImageUsage $usage): ImageGeneration

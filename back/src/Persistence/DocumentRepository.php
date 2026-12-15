@@ -52,7 +52,28 @@ final class DocumentRepository
     public function markReady(string $id): void
     {
         $this->assertIndependentWrite();
+        if (false !== $this->connection->fetchOne(
+            'SELECT generation_id FROM symsvel_image_generation_slots WHERE document_id = ?', [$id],
+        )) {
+            throw new \RuntimeException('documents.lifecycle.recovery_conflict');
+        }
         if (1 !== $this->connection->update(self::TABLE, ['state' => 'ready'], ['id' => $id, 'state' => 'pending'])) {
+            throw new \RuntimeException('documents.lifecycle.incomplete');
+        }
+    }
+
+    /** @internal Only within the atomic promotion of the owning generation. */
+    public function markGenerationOutputReady(Document $document, string $generationId): void
+    {
+        if (!$this->connection->isAutoCommit() || !$this->connection->isTransactionActive()) {
+            throw new \RuntimeException('documents.lifecycle.active_transaction');
+        }
+        if ($this->connection->fetchOne(
+            'SELECT generation_id FROM symsvel_image_generation_slots WHERE document_id = ?', [$document->id],
+        ) !== $generationId || $this->findPending($document->id) != $document
+            || 1 !== $this->connection->update(self::TABLE, ['state'=>'ready'], [
+                'id'=>$document->id,'state'=>'pending','storage_identity'=>$document->storageIdentity(),
+            ])) {
             throw new \RuntimeException('documents.lifecycle.incomplete');
         }
     }

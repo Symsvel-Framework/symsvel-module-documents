@@ -15,6 +15,8 @@ use SymSvel\Module\Documents\Image\ImageUsage;
 use SymSvel\Module\Documents\Image\ImageWorkerSupervisor;
 use SymSvel\Module\Documents\Image\ImageWorkerWorkspace;
 use SymSvel\Module\Documents\Image\ImageWorkerClient;
+use SymSvel\Module\Documents\Image\ImageGenerationService;
+use SymSvel\Module\Documents\Image\ImageGenerationWriter;
 use SymSvel\Module\Documents\Image\ImageWorkerRequest;
 use SymSvel\Module\Documents\Image\LinuxImageWorkerLimits;
 use SymSvel\Module\Documents\Upload\PreparedUpload;
@@ -245,6 +247,62 @@ final class ImageWorkerGenerationTest extends TestCase
         );
         $this->reject(fn () => $client->qualify(),'documents.upload.image_worker_failed');
         self::assertSame([],glob($this->root.'/system/documents-image-work-*'));
+    }
+
+    public function testRealWorkerPersistsPrivateGenerationsFromExistingOriginal(): void
+    {
+        $connection = DatabaseFixture::connect();
+        try {
+            DatabaseFixture::migrate($connection);
+            $documents = new \SymSvel\Module\Documents\Persistence\DocumentRepository($connection);
+            $generations = new \SymSvel\Module\Documents\Persistence\ImageGenerationRepository($connection);
+            $storage = new \SymSvel\Module\Documents\Storage\LocalStorageOperator($this->root);
+            $documentService = new \SymSvel\Module\Documents\DocumentService(
+                $documents,$storage,new \SymSvel\Module\Documents\Storage\StorageUrlResolver('', 'https://example.test'),
+            );
+            $source = $this->source();
+            try {
+                $original = $documentService->store($source->stream(),'fixture.png',\SymSvel\Module\Documents\DocumentVisibility::PRIVATE,new UploadPolicy(1048576,['image/png'=>'png']));
+            } finally {
+                $source->close();
+            }
+            $client = new ImageWorkerClient(
+                $this->root,new ImageDecodeBudget(4_000_000,128*1024*1024),
+                new LinuxImageWorkerLimits(768*1024*1024,15,25,16*1024*1024),1048576,30,PHP_BINARY,
+            );
+            $service = new ImageGenerationService($documents,$storage,$client,new ImageGenerationWriter($documents,$generations,$storage));
+            $policy = new ImagePolicy();
+            foreach ([ImageUsage::Gallery,ImageUsage::Cover] as $usage) {
+                $report = $service->preflight($original->id,$policy,self::REVISION,$usage);
+                $generation = $service->generate($original->id,$policy,self::REVISION,$usage,$report,$usage === ImageUsage::Gallery);
+                self::assertEquals($generation,$generations->find($generation->id));
+                foreach ($generation->outputs as $slot=>$output) {
+                    $stream = $documentService->openRead($output->id);
+                    try {
+                        $bytes = stream_get_contents($stream);
+                        self::assertSame($output->sha256,hash('sha256',$bytes));
+                        $image = imagecreatefromstring($bytes);
+                        self::assertInstanceOf(\GdImage::class,$image);
+                        self::assertSame($report->plan->variants[$slot]['width'],imagesx($image));
+                        self::assertSame($report->plan->variants[$slot]['height'],imagesy($image));
+                    } finally {
+                        fclose($stream);
+                    }
+                }
+            }
+            $originalStream = $documentService->openRead($original->id);
+            try {
+                self::assertSame($original->sha256,hash('sha256',stream_get_contents($originalStream)));
+            } finally {
+                fclose($originalStream);
+            }
+            self::assertSame(5,(int)$connection->fetchOne('SELECT COUNT(*) FROM symsvel_documents'));
+            self::assertSame([],glob($this->root.'/public/*'));
+            self::assertSame([],$generations->pendingIds());
+            self::assertSame([],glob($this->root.'/system/documents-image-work-*'));
+        } finally {
+            DatabaseFixture::close($connection);
+        }
     }
 
     private function source(): PreparedUpload

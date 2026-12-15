@@ -122,3 +122,6 @@ EN: residual image jobs can be listed and inspected by the internal maintenance 
 
 FR : les métadonnées natives de génération séparent galerie et couverture, conservent les réglages historiques et référencent l'original sans duplication. Les générations restent privées dans ce lot ; aucun changement des imports ou suppression automatique.
 EN: native generation metadata separates gallery and cover, retains historical settings and references the original without duplication. Generations remain private in this lot; no upload changes or automatic deletion.
+
+FR : les déclinaisons privées d'un original existant sont écrites sans écrasement et contrôlées avant promotion atomique. Un incident conserve la génération pending et ses preuves ; ne pas promouvoir ses dérivés individuellement ni relancer à l'aveugle. La récupération opérateur complète n'est pas encore livrée et les imports existants ne sont pas modifiés.
+EN: private derivatives of an existing original are written without overwrite and checked before atomic promotion. An incident retains pending generation and evidence; do not promote derivatives individually or retry blindly. Complete operator recovery is not yet delivered and existing uploads are unchanged.

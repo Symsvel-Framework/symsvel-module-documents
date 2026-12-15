@@ -177,3 +177,8 @@ EN: first private DBAL persistence, immutable generation and links only for gene
 
 FR : conserver des identifiants SQL portables : image_usage plutôt que usage (réservé sur MySQL/MariaDB). Correction de la migration initiale non publiée, de son index et du dépôt ; le contrat métier ImageUsage reste inchangé.
 EN: retain portable SQL identifiers: image_usage instead of usage (reserved on MySQL/MariaDB). Correct the unreleased initial migration, its index and repository; the ImageUsage domain contract is unchanged.
+
+## Promotion physique groupée / Grouped physical promotion
+
+FR : le service natif repart d'un original privé ready vérifié et des résultats du worker, réserve toutes les métadonnées avant écriture. Réutiliser stockage et contrôle d'intégrité DocumentRecovery. Remplacer la promotion séparée par une transaction unique de génération et dérivés ; refuser la promotion générique d'un dérivé lié. Conserver identifiant et preuves sur échec ambigu, pas de suppression compensatoire. Aucun rattachement métier, activation DI, upload nouveau ou projection publique. Reprise, retrait, Tooling et versionnement du plan restent ouverts.
+EN: native service starts with verified ready private original and worker results, reserves all metadata before writes. Reuse storage and DocumentRecovery integrity checks. Replace separate promotion with one transaction for generation and derivatives; reject generic promotion of linked derivative. Retain ID and evidence on ambiguous failure, no compensating deletion. No business attachment, DI activation, new upload or public projection. Recovery, withdrawal, Tooling and plan versioning remain open.

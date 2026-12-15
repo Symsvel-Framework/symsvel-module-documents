@@ -1,0 +1,98 @@
+<?php
+
+declare(strict_types=1);
+
+namespace SymSvel\Module\Documents\Image;
+
+use SymSvel\Module\Documents\Document;
+use SymSvel\Module\Documents\DocumentVisibility;
+use SymSvel\Module\Documents\Persistence\DocumentRepository;
+use SymSvel\Module\Documents\Storage\StorageOperatorInterface;
+use SymSvel\Module\Documents\Storage\StorageSpace;
+use SymSvel\Module\Documents\Upload\PreparedUpload;
+use SymSvel\Module\Documents\Upload\UploadPreparer;
+use SymSvel\Module\Documents\UploadPolicy;
+
+/**
+ * @internal Generate private derivatives of an existing immutable original.
+ * Trusted caller rechecks business permission and owns the retained preflight.
+ * No DI activation, new upload workflow, HTTP endpoint or public projection.
+ */
+final readonly class ImageGenerationService
+{
+    public function __construct(
+        private DocumentRepository $documents,
+        private StorageOperatorInterface $storage,
+        private ImageWorkerClient $worker,
+        private ImageGenerationWriter $writer,
+        private UploadPreparer $preparer = new UploadPreparer(),
+    ) {}
+
+    public function preflight(
+        string $originalId, ImagePolicy $policy, string $revision, ImageUsage $usage,
+        ?int $businessMaxBytes = null,
+    ): ImagePreflight {
+        $original = $this->original($originalId);
+        $source = $this->prepareOriginal($original,$policy,$businessMaxBytes);
+        try {
+            return $this->worker->preflight($source,$policy,$revision,$usage,$businessMaxBytes);
+        } finally {
+            $source->close();
+        }
+    }
+
+    public function generate(
+        string $originalId, ImagePolicy $policy, string $revision, ImageUsage $usage,
+        ImagePreflight $expected, bool $confirmed, ?int $businessMaxBytes = null,
+    ): ImageGeneration {
+        $this->documents->assertIndependentWrite();
+        $original = $this->original($originalId);
+        $source = $this->prepareOriginal($original,$policy,$businessMaxBytes);
+        $outputs = [];
+        try {
+            $outputs = $this->worker->generate($source,$policy,$revision,$usage,$expected,$confirmed,$businessMaxBytes);
+            $generation = ImageGeneration::prepare(
+                $original,$policy,$revision,$usage,$expected->width,$expected->height,$confirmed,$outputs,
+            );
+            $this->writer->store($generation,$outputs);
+            return $generation;
+        } finally {
+            foreach ($outputs as $output) {
+                $output->close();
+            }
+            $source->close();
+        }
+    }
+
+    private function original(string $id): Document
+    {
+        $original = $this->documents->find($id) ?? throw new \RuntimeException('documents.lifecycle.not_found');
+        if ($original->visibility !== DocumentVisibility::PRIVATE || $original->size < 1) {
+            throw new \InvalidArgumentException('documents.metadata.invalid');
+        }
+        ImageWorkerManifest::outputMime($original->mimeType);
+        return $original;
+    }
+
+    private function prepareOriginal(Document $original, ImagePolicy $policy, ?int $businessMaxBytes): PreparedUpload
+    {
+        if ($original->size > min($policy->maxBytes,$businessMaxBytes ?? $policy->maxBytes)) {
+            throw new \InvalidArgumentException('documents.upload.too_large');
+        }
+        $stream = $this->storage->openRead(StorageSpace::PRIVATE,$original->storageKey);
+        try {
+            $prepared = $this->preparer->prepareStream($stream,$original->originalName,
+                new UploadPolicy($original->size,[$original->mimeType=>substr($original->mimeType,6)]));
+        } catch (\InvalidArgumentException $error) {
+            throw new \RuntimeException('documents.lifecycle.integrity',0,$error);
+        } finally {
+            fclose($stream);
+        }
+        if ($prepared->size !== $original->size || $prepared->mimeType !== $original->mimeType
+            || !hash_equals($original->sha256,$prepared->sha256)) {
+            $prepared->close();
+            throw new \RuntimeException('documents.lifecycle.integrity');
+        }
+        return $prepared;
+    }
+}

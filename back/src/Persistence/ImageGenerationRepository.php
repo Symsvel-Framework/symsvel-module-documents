@@ -60,13 +60,21 @@ final readonly class ImageGenerationRepository
         return $this->read($id,'pending',false);
     }
 
-    /** Caller must verify physical integrity, not just ready metadata. */
-    public function markReady(string $id): void
+    /**
+     * Caller MUST verify every physical file, including the original.
+     * All derivatives and generation become ready in one DB transaction.
+     */
+    public function promoteVerified(ImageGeneration $generation): void
     {
         $this->documents->assertIndependentWrite();
-        $this->connection->transactional(function () use ($id): void {
-            if ($this->read($id,'pending',true) === null
-                || $this->connection->update(self::TABLE,['state'=>'ready'],['id'=>$id,'state'=>'pending']) !== 1) {
+        $this->connection->transactional(function () use ($generation): void {
+            if ($this->findPending($generation->id) != $generation) {
+                throw self::conflict();
+            }
+            foreach ($generation->outputs as $output) {
+                $this->documents->markGenerationOutputReady($output,$generation->id);
+            }
+            if ($this->connection->update(self::TABLE,['state'=>'ready'],['id'=>$generation->id,'state'=>'pending']) !== 1) {
                 throw self::conflict();
             }
         });
