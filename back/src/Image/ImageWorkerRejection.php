@@ -18,6 +18,7 @@ enum ImageWorkerRejection: string
     case AnimationIndeterminate = 'documents.upload.image_animation_indeterminate';
     case ConfirmationRequired = 'documents.upload.image_confirmation_required';
     case VariantTooLarge = 'documents.upload.image_variant_too_large';
+    case PreflightChanged = 'documents.upload.image_preflight_changed';
 
     /** Only call at the admission/generation boundary, not on arbitrary failures. */
     public static function fromFailure(\Throwable $error): ?self

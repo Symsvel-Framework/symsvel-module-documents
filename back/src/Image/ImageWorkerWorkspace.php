@@ -139,6 +139,27 @@ final readonly class ImageWorkerWorkspace
         }
     }
 
+    /** Read a preflight-only job after successful transport and child exit. */
+    public function collectPreflight(
+        PreparedUpload $source,
+        ImagePolicy $policy,
+        string $policyRevision,
+        ImageDecodeBudget $budget,
+        int $maxOutputBytes,
+        ImageUsage $usage,
+        ?int $businessMaxBytes = null,
+    ): ImagePreflight {
+        $this->assertFileSet([self::SOURCE, self::RESULT]);
+        $this->assertSource($source);
+        $report = ImagePreflight::decode(
+            $this->readBounded(self::RESULT, ImagePreflight::MAX_BYTES),
+            basename($this->directory), $source, $policy, $policyRevision,
+            $budget, $maxOutputBytes, $usage, $businessMaxBytes,
+        );
+        $this->assertFileSet([self::SOURCE, self::RESULT]);
+        return $report;
+    }
+
     /**
      * Collect the entire expected result only after successful transport
      * and actual child exit. No returned partial set. The expected plan is

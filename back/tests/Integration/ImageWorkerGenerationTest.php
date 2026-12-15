@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace SymSvel\Module\Documents\Tests\Integration;
 
 use PHPUnit\Framework\TestCase;
-use SymSvel\Module\Documents\Image\ImageAdmission;
+use SymSvel\Module\Documents\Image\ImagePreflight;
 use SymSvel\Module\Documents\Image\ImageDecodeBudget;
 use SymSvel\Module\Documents\Image\ImageWorkerRejected;
 use SymSvel\Module\Documents\Image\ImageWorkerRejection;
@@ -22,6 +22,7 @@ use SymSvel\Module\Documents\UploadPolicy;
 final class ImageWorkerGenerationTest extends TestCase
 {
     private string $root;
+    private const REVISION = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 
     protected function setUp(): void
     {
@@ -80,9 +81,10 @@ final class ImageWorkerGenerationTest extends TestCase
                 [ImageUsage::Gallery, false, 1048576, ImageWorkerRejection::ConfirmationRequired],
                 [ImageUsage::Cover, false, 1, ImageWorkerRejection::VariantTooLarge],
             ] as [$usage,$confirmed,$limit,$reason]) {
+                $preflight = $this->preflight($source,$policy,$usage,$limit);
                 $workspace = ImageWorkerWorkspace::stage($this->root, $source, $policy->maxBytes);
                 try {
-                    $this->runWorker($workspace,$source,$policy,$usage,$confirmed,$limit);
+                    $this->runWorker($workspace,$source,$policy,$usage,$confirmed,$limit,$preflight->fingerprint());
                     self::fail('Expected typed generation refusal.');
                 } catch (ImageWorkerRejected $error) {
                     self::assertSame($reason,$error->reason);
@@ -91,9 +93,10 @@ final class ImageWorkerGenerationTest extends TestCase
                 $workspace->cleanup();
             }
 
+            $preflight = $this->preflight($source,$policy,ImageUsage::Cover,1048576);
             $workspace = ImageWorkerWorkspace::stage($this->root, $source, $policy->maxBytes);
-            (new ImageProcessingLock($this->root))->run(function () use ($workspace,$source,$policy): void {
-                $this->reject(fn () => $this->runWorker($workspace,$source,$policy,ImageUsage::Cover,false,1048576), 'documents.upload.image_processing_busy');
+            (new ImageProcessingLock($this->root))->run(function () use ($workspace,$source,$policy,$preflight): void {
+                $this->reject(fn () => $this->runWorker($workspace,$source,$policy,ImageUsage::Cover,false,1048576,$preflight->fingerprint()), 'documents.upload.image_processing_busy');
             });
             self::assertSame(['.','..','source.bin'], scandir($workspace->directory()));
             $workspace->cleanup();
@@ -106,15 +109,12 @@ final class ImageWorkerGenerationTest extends TestCase
 
     private function qualify(PreparedUpload $source, ImagePolicy $policy, ImageUsage $usage, array $expectedSlots, bool $confirmed): void
     {
+        $preflight = $this->preflight($source,$policy,$usage,1048576);
         $workspace = ImageWorkerWorkspace::stage($this->root, $source, $policy->maxBytes);
-        $this->runWorker($workspace,$source,$policy,$usage,$confirmed,1048576);
-        // In the synthetic test process only: derive the expected plan
-        // independently from actual staged bytes, never the child manifest.
-        // Production admission must itself run in a qualified bounded child.
-        $admission = ImageAdmission::inspect($source,$policy,new ImageDecodeBudget(4_000_000,128*1024*1024),usage:$usage);
-        self::assertSame(3840,$admission->width);
-        self::assertSame(960,$admission->height);
-        $expected = $admission->plan;
+        $this->runWorker($workspace,$source,$policy,$usage,$confirmed,1048576,$preflight->fingerprint());
+        self::assertSame(3840,$preflight->width);
+        self::assertSame(960,$preflight->height);
+        $expected = $preflight->plan;
         $collected = $workspace->collectResult($source, $policy, $expected, $confirmed, 1048576);
         try {
             self::assertSame($expectedSlots, array_keys($collected));
@@ -135,10 +135,50 @@ final class ImageWorkerGenerationTest extends TestCase
         }
     }
 
-    private function runWorker(ImageWorkerWorkspace $workspace, PreparedUpload $source, ImagePolicy $policy, ImageUsage $usage, bool $confirmed, int $limit): void
+    public function testChangedPreflightCannotAuthorizeGeneration(): void
+    {
+        $source = $this->source();
+        $policy = new ImagePolicy();
+        try {
+            $report = $this->preflight($source,$policy,ImageUsage::Gallery,1048576);
+            self::assertTrue($report->plan->requiresConfirmation());
+            foreach ([
+                [new ImagePolicy(coverMaxWidth:1600),ImageUsage::Gallery,self::REVISION,1048576],
+                [$policy,ImageUsage::Cover,self::REVISION,1048576],
+                [$policy,ImageUsage::Gallery,str_repeat('b',64),1048576],
+                [$policy,ImageUsage::Gallery,self::REVISION,1],
+            ] as [$current,$usage,$revision,$limit]) {
+                $workspace = ImageWorkerWorkspace::stage($this->root,$source,$current->maxBytes);
+                try {
+                    $this->runWorker($workspace,$source,$current,$usage,true,$limit,$report->fingerprint(),$revision);
+                    self::fail('Expected stale preflight refusal.');
+                } catch (ImageWorkerRejected $error) {
+                    self::assertSame(ImageWorkerRejection::PreflightChanged,$error->reason);
+                    self::assertSame(['.','..','source.bin'],scandir($workspace->directory()));
+                } finally {
+                    $workspace->cleanup();
+                }
+            }
+        } finally {
+            $source->close();
+        }
+    }
+
+    private function preflight(PreparedUpload $source, ImagePolicy $policy, ImageUsage $usage, int $limit): ImagePreflight
+    {
+        $workspace = ImageWorkerWorkspace::stage($this->root,$source,$policy->maxBytes);
+        try {
+            $this->runWorker($workspace,$source,$policy,$usage,false,$limit,'-',self::REVISION,'preflight');
+            return $workspace->collectPreflight($source,$policy,self::REVISION,new ImageDecodeBudget(4_000_000,128*1024*1024),$limit,$usage);
+        } finally {
+            $workspace->cleanup();
+        }
+    }
+
+    private function runWorker(ImageWorkerWorkspace $workspace, PreparedUpload $source, ImagePolicy $policy, ImageUsage $usage, bool $confirmed, int $limit, string $fingerprint, string $revision = self::REVISION, string $mode = 'generate'): void
     {
         $supervisor = new ImageWorkerSupervisor(PHP_BINARY, dirname(__DIR__).'/Fixtures/image-worker-generation.php', 30);
-        $supervisor->run([$this->root,$workspace->directory(),ImagePolicyCodec::encode($policy),$usage->value,$confirmed?'1':'0',$source->sha256,(string)$limit]);
+        $supervisor->run([$this->root,$workspace->directory(),ImagePolicyCodec::encode($policy),$usage->value,$confirmed?'1':'0',$source->sha256,(string)$limit,$mode,$revision,$fingerprint]);
     }
 
     private function source(): PreparedUpload

@@ -52,3 +52,4 @@ documents.upload.image_worker_timeout: 'The image processing time limit was exce
 documents.upload.image_workspace_unavailable: 'The image processing workspace is unavailable or requires reconciliation.'
 documents.upload.image_worker_result_invalid: 'The image processing result could not be verified.'
 documents.upload.image_variant_too_large: 'The generated image exceeds the permitted output size.'
+documents.upload.image_preflight_changed: 'The image or its processing configuration has changed. Check the image again before confirming.'

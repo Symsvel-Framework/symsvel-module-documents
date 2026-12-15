@@ -104,3 +104,6 @@ EN: generation bench now checks a complete job manifest before collecting images
 
 FR : les refus fonctionnels du worker expérimental réutilisent les messages natifs FR/EN (dimensions, animation, confirmation, limites). Aucun diagnostic libre n'est affiché ; la qualification runtime reste ouverte.
 EN: experimental worker functional refusals reuse native FR/EN messages (dimensions, animation, confirmation, limits). No free-form diagnostic is displayed; runtime qualification remains open.
+
+FR : qualification expérimentale en deux phases : préflight des formats et avertissements, puis génération après vérification de la cohérence source/configuration/usage. Une modification impose de revérifier l'image. Aucun changement des imports existants.
+EN: experimental two-phase qualification: format and warning preflight, then generation after checking source/configuration/usage consistency. A change requires checking the image again. Existing uploads unchanged.

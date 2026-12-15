@@ -52,3 +52,4 @@ documents.upload.image_worker_timeout: 'La durée maximale du traitement de l’
 documents.upload.image_workspace_unavailable: 'L’espace de travail du traitement d’images est indisponible ou nécessite une réconciliation.'
 documents.upload.image_worker_result_invalid: 'Impossible de vérifier le résultat du traitement d’images.'
 documents.upload.image_variant_too_large: 'L’image générée dépasse la taille maximale autorisée en sortie.'
+documents.upload.image_preflight_changed: 'L’image ou sa configuration de traitement a changé. Vérifiez à nouveau l’image avant de confirmer.'
