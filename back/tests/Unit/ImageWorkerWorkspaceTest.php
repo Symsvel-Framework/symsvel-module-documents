@@ -6,6 +6,8 @@ namespace SymSvel\Module\Documents\Tests\Unit;
 
 use PHPUnit\Framework\TestCase;
 use SymSvel\Module\Documents\Image\ImageWorkerWorkspace;
+use SymSvel\Module\Documents\Image\ImageProcessingLock;
+use SymSvel\Module\Documents\Recovery\ImageWorkspaceRecovery;
 use SymSvel\Module\Documents\Image\ImageWorkerManifest;
 use SymSvel\Module\Documents\Image\ImageImportPlan;
 use SymSvel\Module\Documents\Image\ImagePolicy;
@@ -159,6 +161,87 @@ final class ImageWorkerWorkspaceTest extends TestCase
         self::assertSame($bytes,stream_get_contents($outputs['cover']->stream()));
         $outputs['cover']->close();
         $source->close();
+    }
+
+    public function testMaintenanceInventoryAndExplicitDiscardOfPartialJob(): void
+    {
+        $source = $this->source();
+        $one = ImageWorkerWorkspace::stage($this->root,$source,1024);
+        $two = ImageWorkerWorkspace::stage($this->root,$source,1024);
+        $a = basename($one->directory());
+        $b = basename($two->directory());
+        $ids = [$a,$b];
+        sort($ids,SORT_STRING);
+        $recovery = new ImageWorkspaceRecovery($this->root);
+        try {
+            // Interrupted output, with no report. Not a complete generation.
+            $this->writeOutput($one,'cover','');
+            self::assertSame([$ids[0]],$recovery->pendingIds(1));
+            self::assertSame([$ids[1]],$recovery->pendingIds(1,$ids[0]));
+            self::assertSame([],$recovery->pendingIds(1,$ids[1]));
+            $evidence = $recovery->inspect($a);
+            self::assertSame(['cover.bin','source.bin'],array_keys($evidence['files']));
+            self::assertSame(['size'=>0,'sha256'=>hash('sha256','')],$evidence['files']['cover.bin']);
+            self::assertSame($source->sha256,$evidence['files']['source.bin']['sha256']);
+            $this->writeOutput($one,'cover','changed');
+            $this->reject(fn () => $recovery->discard($a,$evidence['fingerprint']),'documents.lifecycle.recovery_conflict');
+            self::assertFileExists($one->sourcePath());
+            $newEvidence = $recovery->inspect($a);
+            self::assertNotSame($evidence['fingerprint'],$newEvidence['fingerprint']);
+            $recovery->discard($a,$newEvidence['fingerprint']);
+            self::assertSame([$b],$recovery->pendingIds());
+            self::assertFileExists($two->sourcePath());
+            $recovery->discard($b,$recovery->inspect($b)['fingerprint']);
+            self::assertSame([],$recovery->pendingIds());
+            self::assertFileExists($this->root.'/system/documents-image-processing.lock');
+            self::assertSame([],glob($this->root.'/public/*'));
+            self::assertSame([],glob($this->root.'/private/*'));
+        } finally {
+            $source->close();
+        }
+    }
+
+    public function testMaintenanceRefusesActiveLockUnsafeNodesAndTraversal(): void
+    {
+        $source = $this->source();
+        $workspace = ImageWorkerWorkspace::stage($this->root,$source,1024);
+        $id = basename($workspace->directory());
+        $recovery = new ImageWorkspaceRecovery($this->root);
+        try {
+            $evidence = $recovery->inspect($id);
+            (new ImageProcessingLock($this->root))->run(function () use ($recovery,$id,$evidence): void {
+                $this->reject(fn () => $recovery->pendingIds(),'documents.upload.image_processing_busy');
+                $this->reject(fn () => $recovery->inspect($id),'documents.upload.image_processing_busy');
+                $this->reject(fn () => $recovery->discard($id,$evidence['fingerprint']),'documents.upload.image_processing_busy');
+            });
+            $this->reject(fn () => $recovery->inspect('../private'),'documents.lifecycle.recovery_conflict');
+            $path = $workspace->outputPath('cover');
+            self::assertTrue(symlink($workspace->sourcePath(),$path));
+            $this->reject(fn () => $recovery->inspect($id),'documents.upload.image_workspace_unavailable');
+            $this->reject(fn () => $recovery->discard($id,$evidence['fingerprint']),'documents.upload.image_workspace_unavailable');
+            self::assertFileExists($workspace->sourcePath());
+            unlink($path);
+            self::assertTrue(link($workspace->sourcePath(),$path));
+            $this->reject(fn () => $recovery->inspect($id),'documents.upload.image_workspace_unavailable');
+            unlink($path);
+            mkdir($workspace->directory().'/unexpected',0700);
+            $this->reject(fn () => $recovery->inspect($id),'documents.upload.image_workspace_unavailable');
+            rmdir($workspace->directory().'/unexpected');
+            $recovery->discard($id,$recovery->inspect($id)['fingerprint']);
+        } finally {
+            $source->close();
+        }
+    }
+
+    public function testMaintenanceCanInspectAnEmptyInterruptedDirectory(): void
+    {
+        $id = ImageWorkerWorkspace::PREFIX.str_repeat('a',32);
+        self::assertTrue(mkdir($this->root.'/system/'.$id,0700));
+        $recovery = new ImageWorkspaceRecovery($this->root);
+        $evidence = $recovery->inspect($id);
+        self::assertSame([],$evidence['files']);
+        $recovery->discard($id,$evidence['fingerprint']);
+        self::assertSame([],$recovery->pendingIds());
     }
 
     private function source(): PreparedUpload

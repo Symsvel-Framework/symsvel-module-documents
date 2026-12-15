@@ -20,7 +20,7 @@ final readonly class ImageWorkerWorkspace
 {
     private const SOURCE = 'source.bin';
     public const RESULT = 'result.json';
-    private const PREFIX = 'documents-image-work-';
+    public const PREFIX = 'documents-image-work-';
 
     private function __construct(
         private string $system,
@@ -80,6 +80,18 @@ final readonly class ImageWorkerWorkspace
     /** Reopen an existing, exclusively staged job in the trusted child. */
     public static function attach(string $storageRoot, string $directory): self
     {
+        $workspace = self::reopen($storageRoot, $directory);
+        $workspace->assertFileSet([self::SOURCE]);
+
+        return $workspace;
+    }
+
+    /**
+     * @internal Maintenance only, with all parent/child writers quiesced.
+     * A partial or empty workspace is evidence, not an admitted worker job.
+     */
+    public static function reopen(string $storageRoot, string $directory): self
+    {
         if (PHP_OS_FAMILY !== 'Linux') {
             throw self::unavailable();
         }
@@ -91,10 +103,7 @@ final readonly class ImageWorkerWorkspace
             throw self::unavailable();
         }
         $system = $root.'/system';
-        $workspace = new self($system, self::directoryNode($system), $directory, self::directoryNode($directory));
-        $workspace->assertFileSet([self::SOURCE]);
-
-        return $workspace;
+        return new self($system, self::directoryNode($system), $directory, self::directoryNode($directory));
     }
 
     /** Child-only bounded source copy; verify identity, digest and actual MIME. */
@@ -333,6 +342,23 @@ final readonly class ImageWorkerWorkspace
     public function cleanup(): void
     {
         $this->assertIdentity();
+        $files = $this->knownFiles();
+        foreach ($files as $name => $identity) {
+            $this->fileNode($name, $identity);
+            if (!@unlink($this->directory.'/'.$name)) {
+                throw self::unavailable();
+            }
+        }
+        $this->assertIdentity();
+        if (!@rmdir($this->directory)) {
+            throw self::unavailable();
+        }
+    }
+
+    /** @return array<string,array> */
+    private function knownFiles(): array
+    {
+        $this->assertIdentity();
         $allowed = [self::SOURCE, self::RESULT];
         foreach (ImagePolicy::PRESETS as $preset) {
             $allowed[] = self::outputName($preset);
@@ -345,16 +371,67 @@ final readonly class ImageWorkerWorkspace
             }
             $files[$name] = $this->fileNode($name);
         }
-        foreach ($files as $name => $identity) {
-            $this->fileNode($name, $identity);
-            if (!@unlink($this->directory.'/'.$name)) {
+        ksort($files, SORT_STRING);
+        return $files;
+    }
+
+    /**
+     * @internal Maintenance evidence, with quiesced writers. Never a proof
+     * of valid image output or authorization to publish. Bound each read.
+     *
+     * @return array{fingerprint:string,files:array<string,array{size:int,sha256:string}>}
+     */
+    public function recoveryEvidence(): array
+    {
+        $nodes = $this->knownFiles();
+        $evidence = [];
+        $identity = [];
+        foreach ($nodes as $name => $node) {
+            $max = $name === self::RESULT ? ImageWorkerManifest::MAX_BYTES : 256*1024*1024;
+            if ($node['size'] < 0 || $node['size'] > $max) {
                 throw self::unavailable();
             }
+            // Empty and partial files can be legitimate crash remnants.
+            $stream = @fopen($this->directory.'/'.$name, 'rb');
+            if ($stream === false) {
+                throw self::unavailable();
+            }
+            try {
+                $opened = fstat($stream);
+                if ($opened === false || $opened !== $node) {
+                    // Ignore atime, which reading the file itself may change.
+                    if ($opened === false || self::evidenceNode($opened) !== self::evidenceNode($node)) {
+                        throw self::unavailable();
+                    }
+                }
+                $hash = hash_init('sha256');
+                if (hash_update_stream($hash,$stream,$node['size']+1) !== $node['size']
+                    || self::evidenceNode($this->fileNode($name,$node)) !== self::evidenceNode($node)) {
+                    throw self::unavailable();
+                }
+                $evidence[$name] = ['size'=>$node['size'],'sha256'=>hash_final($hash)];
+                $identity[$name] = self::evidenceNode($node);
+            } finally {
+                fclose($stream);
+            }
         }
-        $this->assertIdentity();
-        if (!@rmdir($this->directory)) {
+        $current = array_map(self::evidenceNode(...),$this->knownFiles());
+        if ($current !== $identity) {
             throw self::unavailable();
         }
+        $fingerprint = hash('sha256',json_encode([
+            'job'=>basename($this->directory),
+            'system'=>[$this->systemIdentity['dev'],$this->systemIdentity['ino']],
+            'directory'=>[$this->identity['dev'],$this->identity['ino']],
+            'nodes'=>$identity,'files'=>$evidence,
+        ],JSON_THROW_ON_ERROR));
+
+        return ['fingerprint'=>$fingerprint,'files'=>$evidence];
+    }
+
+    private static function evidenceNode(array $node): array
+    {
+        return array_intersect_key($node,array_flip(['dev','ino','mode','nlink','uid','gid','size','mtime','ctime']));
     }
 
     private static function outputName(string $preset): string

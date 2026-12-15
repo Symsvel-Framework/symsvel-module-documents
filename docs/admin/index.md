@@ -116,3 +116,6 @@ EN: native Documents entry point is distributed with the module and tested witho
 
 FR : orchestration interne des deux phases et vérification du PHP CLI sous environnement minimal. Aucun changement de configuration utilisateur ni activation des imports ; qualification de l'hébergement encore requise.
 EN: internal orchestration of both phases and PHP CLI check under minimal environment. No user configuration changes or upload activation; hosting qualification still required.
+
+FR : les tâches d'image résiduelles peuvent être inventoriées et inspectées par la primitive de maintenance interne. L'abandon est explicite et exige arrêt complet des écritures, volume correct et empreinte de l'inspection ; aucun nettoyage automatique ni promotion de résultat. L'intégration CLI/Tooling reste à livrer.
+EN: residual image jobs can be listed and inspected by the internal maintenance primitive. Explicit abandonment requires complete writer quiescence, correct volume and inspection fingerprint; no automatic cleanup or result promotion. CLI/Tooling integration remains to deliver.
