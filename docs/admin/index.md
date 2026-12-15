@@ -137,3 +137,6 @@ EN: each generation retains its plan version with historical settings. Unrecogni
 
 FR : lorsqu'une image est trop petite pour certaines déclinaisons, le service interne retourne un avertissement sans créer de dérivé. Les images sans avertissement suivent directement le traitement. Le raccordement au BO, le consentement et l'annulation restent à livrer côté module consommateur ; les limites de sécurité ne peuvent pas être contournées.
 EN: when an image is too small for some variants, the internal service returns a warning without creating derivatives. Images without warnings proceed directly. BO wiring, consent and cancellation remain to be delivered by the consuming module; safety limits cannot be bypassed.
+
+FR : chaque tentative métier pourra conserver à l'avance l'identifiant exact de génération, pour faciliter la reprise d'un traitement interrompu. Ne pas relancer une tentative à l'aveugle. Aucun changement visible de l'import dans ce lot.
+EN: each business attempt can retain its exact generation ID in advance to support interrupted processing recovery. Never blindly retry an attempt. No visible upload change in this lot.

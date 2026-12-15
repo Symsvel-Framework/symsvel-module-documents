@@ -34,12 +34,15 @@ final readonly class ImageGenerationService
      * Warning: return compact evidence, with no derivative reservation/write.
      * The consumer owns persistence of the confirmation and the original's
      * business lifecycle. Never expose the receipt itself to the browser.
+     * If given, generationId is a server-retained attempt ID. An outstanding
+     * warning creates no generation; the consumer retains the ID separately.
      */
     public function begin(
         string $originalId, ImagePolicy $policy, string $revision, ImageUsage $usage,
-        ?int $businessMaxBytes = null,
+        ?int $businessMaxBytes = null, ?string $generationId = null,
     ): ImageGeneration|ImageImportConfirmation {
         $this->documents->assertIndependentWrite();
+        $this->writer->assertAvailableId($generationId);
         $original = $this->original($originalId);
         $source = $this->prepareOriginal($original,$policy,$businessMaxBytes);
         try {
@@ -47,7 +50,7 @@ final readonly class ImageGenerationService
             if ($report->plan->requiresConfirmation()) {
                 return ImageImportConfirmation::fromPreflight($originalId,$report);
             }
-            return $this->generatePrepared($original,$source,$policy,$revision,$usage,$report,false,$businessMaxBytes);
+            return $this->generatePrepared($original,$source,$policy,$revision,$usage,$report,false,$businessMaxBytes,$generationId);
         } finally {
             $source->close();
         }
@@ -57,21 +60,24 @@ final readonly class ImageGenerationService
      * Explicit continuation. The consumer must atomically claim the
      * server-retained receipt for the authenticated actor and exact business
      * target before this call, recheck permissions and handle replay/failure.
+     * Reuse the attempt ID retained by the consumer, not a client-supplied ID.
      */
     public function confirm(
         string $originalId, ImagePolicy $policy, string $revision, ImageUsage $usage,
         ImageImportConfirmation $receipt, bool $confirmed, ?int $businessMaxBytes = null,
+        ?string $generationId = null,
     ): ImageGeneration {
         if (!$confirmed) {
             throw new \DomainException('documents.upload.image_confirmation_required');
         }
         $receipt->assertTarget($originalId,$usage);
         $this->documents->assertIndependentWrite();
+        $this->writer->assertAvailableId($generationId);
         $original = $this->original($originalId);
         $source = $this->prepareOriginal($original,$policy,$businessMaxBytes);
         try {
             $report = $this->worker->restoreConfirmation($source,$policy,$revision,$usage,$receipt,$businessMaxBytes);
-            return $this->generatePrepared($original,$source,$policy,$revision,$usage,$report,true,$businessMaxBytes);
+            return $this->generatePrepared($original,$source,$policy,$revision,$usage,$report,true,$businessMaxBytes,$generationId);
         } finally {
             $source->close();
         }
@@ -106,13 +112,13 @@ final readonly class ImageGenerationService
 
     private function generatePrepared(
         Document $original, PreparedUpload $source, ImagePolicy $policy, string $revision, ImageUsage $usage,
-        ImagePreflight $expected, bool $confirmed, ?int $businessMaxBytes,
+        ImagePreflight $expected, bool $confirmed, ?int $businessMaxBytes, ?string $generationId = null,
     ): ImageGeneration {
         $outputs = [];
         try {
             $outputs = $this->worker->generate($source,$policy,$revision,$usage,$expected,$confirmed,$businessMaxBytes);
             $generation = ImageGeneration::prepare(
-                $original,$policy,$revision,$usage,$expected->width,$expected->height,$confirmed,$outputs,
+                $original,$policy,$revision,$usage,$expected->width,$expected->height,$confirmed,$outputs,$generationId,
             );
             $this->writer->store($generation,$outputs);
             return $generation;

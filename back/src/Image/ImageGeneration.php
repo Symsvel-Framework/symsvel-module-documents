@@ -63,14 +63,20 @@ final readonly class ImageGeneration
      * Build metadata from trusted, already collected worker outputs.
      * Caller must bind original/plan to the actual verified source bytes.
      * No writes, no transfer of ownership of PreparedUpload snapshots.
+     * An explicit ID is a trusted consumer-owned attempt identifier,
+     * allocated and retained before invoking the worker, never browser input.
      *
      * @param array<string,PreparedUpload> $outputs
      */
     public static function prepare(
         Document $original, ImagePolicy $policy, string $revision, ImageUsage $usage,
         int $width, int $height, bool $confirmed, array $outputs,
+        ?string $generationId = null,
     ): self {
-        $id = bin2hex(random_bytes(16));
+        $id = $generationId ?? bin2hex(random_bytes(16));
+        if (!preg_match('/\A[a-f0-9]{32}\z/D',$id)) {
+            throw self::invalid();
+        }
         $now = new \DateTimeImmutable('now',new \DateTimeZone('UTC'));
         $documents = [];
         foreach ($outputs as $slot=>$output) {

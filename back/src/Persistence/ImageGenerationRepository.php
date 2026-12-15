@@ -27,6 +27,17 @@ final readonly class ImageGenerationRepository
         $this->documents = new DocumentRepository($connection);
     }
 
+    /** @internal Advisory early check; the primary key remains authoritative. */
+    public function assertUnusedId(string $id): void
+    {
+        if (!self::validId($id)) {
+            throw new \InvalidArgumentException('documents.metadata.invalid');
+        }
+        if ($this->connection->fetchOne('SELECT id FROM '.self::TABLE.' WHERE id = ?',[$id]) !== false) {
+            throw new \RuntimeException('documents.lifecycle.recovery_conflict');
+        }
+    }
+
     public function reserve(ImageGeneration $generation): void
     {
         $this->documents->assertIndependentWrite();

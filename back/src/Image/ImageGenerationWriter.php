@@ -29,6 +29,14 @@ final readonly class ImageGenerationWriter
         $this->integrity = new DocumentRecovery($documents,$storage);
     }
 
+    /** @internal Early collision check, not a reservation or replay lock. */
+    public function assertAvailableId(?string $generationId): void
+    {
+        if ($generationId !== null) {
+            $this->generations->assertUnusedId($generationId);
+        }
+    }
+
     /** @param array<string,PreparedUpload> $outputs Trusted collected worker snapshots. */
     public function store(ImageGeneration $generation, array $outputs): void
     {

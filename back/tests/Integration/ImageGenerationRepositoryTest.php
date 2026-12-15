@@ -134,6 +134,35 @@ final class ImageGenerationRepositoryTest extends TestCase
         }
     }
 
+    public function testExplicitAttemptIdentityCannotReplacePendingOrReadyGeneration(): void
+    {
+        $id = str_repeat('e',32);
+        $policy = new ImagePolicy(coverMaxWidth:3840);
+        $first = ImageGeneration::prepare($this->original,$policy,str_repeat('c',64),ImageUsage::Cover,3840,960,false,[],generationId:$id);
+        $second = ImageGeneration::prepare($this->original,$policy,str_repeat('d',64),ImageUsage::Cover,3840,960,false,[],generationId:$id);
+        $this->generations->assertUnusedId($id);
+        $this->generations->reserve($first);
+        foreach (['pending','ready'] as $state) {
+            if ($state === 'ready') {
+                $this->generations->promoteVerified($first);
+            }
+            try {
+                $this->generations->assertUnusedId($id);
+                self::fail('Expected existing ID conflict.');
+            } catch (\RuntimeException $error) {
+                self::assertSame('documents.lifecycle.recovery_conflict',$error->getMessage());
+            }
+            try {
+                $this->generations->reserve($second);
+                self::fail('Primary key must prevent replacement.');
+            } catch (UniqueConstraintViolationException) {
+                self::assertEquals($first,$state === 'ready' ? $this->generations->find($id) : $this->generations->findPending($id));
+            }
+        }
+        self::assertSame(1,(int)$this->connection->fetchOne('SELECT COUNT(*) FROM symsvel_image_generations'));
+        self::assertSame(1,(int)$this->connection->fetchOne('SELECT COUNT(*) FROM symsvel_documents'));
+    }
+
     public function testStoredPlanVersionIsRequiredForHistoricalReads(): void
     {
         $generation = $this->generation(ImageUsage::Gallery);

@@ -346,7 +346,9 @@ final class ImageWorkerGenerationTest extends TestCase
             );
             $service = new ImageGenerationService($documents,$storage,$client,new ImageGenerationWriter($documents,$generations,$storage));
             $policy = new ImagePolicy();
-            $warning = $service->begin($original->id,$policy,self::REVISION,ImageUsage::Gallery);
+            $galleryId = str_repeat('c',32);
+            $coverId = str_repeat('d',32);
+            $warning = $service->begin($original->id,$policy,self::REVISION,ImageUsage::Gallery,generationId:$galleryId);
             self::assertInstanceOf(ImageImportConfirmation::class,$warning);
             self::assertSame(['modal'],$warning->insufficient);
             $receipt = ImageImportConfirmation::decode($warning->encode());
@@ -368,14 +370,31 @@ final class ImageWorkerGenerationTest extends TestCase
             }
             self::assertSame(0,(int)$connection->fetchOne('SELECT COUNT(*) FROM symsvel_image_generations'));
             self::assertSame([],glob($this->root.'/system/documents-image-work-*'));
-            $gallery = $service->confirm($original->id,$policy,self::REVISION,ImageUsage::Gallery,$receipt,true);
+            $gallery = $service->confirm($original->id,$policy,self::REVISION,ImageUsage::Gallery,$receipt,true,generationId:$galleryId);
+            self::assertSame($galleryId,$gallery->id);
             self::assertTrue($gallery->confirmed);
             self::assertSame(['thumbnail','list','cover'],array_keys($gallery->outputs));
             self::assertEquals($original,$gallery->document('modal'));
             self::assertEquals($gallery,$generations->find($gallery->id));
 
-            $cover = $service->begin($original->id,$policy,self::REVISION,ImageUsage::Cover);
+            // The attempt ID is already recorded; do not invoke the worker
+            // again or adopt an unrelated result. Hold the worker lock to
+            // prove that rejection happens before another process runs.
+            (new ImageProcessingLock($this->root))->run(function () use ($service,$original,$policy,$receipt,$galleryId): void {
+                $this->reject(fn ()=>$service->confirm($original->id,$policy,self::REVISION,ImageUsage::Gallery,$receipt,true,generationId:$galleryId),
+                    'documents.lifecycle.recovery_conflict');
+                $this->reject(fn ()=>$service->begin($original->id,$policy,self::REVISION,ImageUsage::Cover,generationId:$galleryId),
+                    'documents.lifecycle.recovery_conflict');
+                try {
+                    $service->begin($original->id,$policy,self::REVISION,ImageUsage::Cover,generationId:'invalid');
+                    self::fail('Expected invalid attempt ID.');
+                } catch (\InvalidArgumentException $error) {
+                    self::assertSame('documents.metadata.invalid',$error->getMessage());
+                }
+            });
+            $cover = $service->begin($original->id,$policy,self::REVISION,ImageUsage::Cover,generationId:$coverId);
             self::assertInstanceOf(ImageGeneration::class,$cover);
+            self::assertSame($coverId,$cover->id);
             self::assertFalse($cover->confirmed);
             self::assertSame(['cover'],array_keys($cover->outputs));
             self::assertEquals($cover,$generations->find($cover->id));
