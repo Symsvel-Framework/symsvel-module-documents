@@ -15,10 +15,10 @@ namespace SymSvel\Module\Documents\Image;
 final readonly class LinuxImageWorkerLimits
 {
     public function __construct(
-        private int $addressSpaceBytes,
-        private int $cpuSeconds,
-        private int $wallSeconds,
-        private int $fileBytes,
+        public int $addressSpaceBytes,
+        public int $cpuSeconds,
+        public int $wallSeconds,
+        public int $fileBytes,
     ) {
         if (min($addressSpaceBytes, $cpuSeconds, $wallSeconds, $fileBytes) < 1
             || $wallSeconds > 86400) {

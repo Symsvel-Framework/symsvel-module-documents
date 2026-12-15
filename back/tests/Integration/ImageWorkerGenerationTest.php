@@ -10,11 +10,13 @@ use SymSvel\Module\Documents\Image\ImageDecodeBudget;
 use SymSvel\Module\Documents\Image\ImageWorkerRejected;
 use SymSvel\Module\Documents\Image\ImageWorkerRejection;
 use SymSvel\Module\Documents\Image\ImagePolicy;
-use SymSvel\Module\Documents\Image\ImagePolicyCodec;
 use SymSvel\Module\Documents\Image\ImageProcessingLock;
 use SymSvel\Module\Documents\Image\ImageUsage;
 use SymSvel\Module\Documents\Image\ImageWorkerSupervisor;
 use SymSvel\Module\Documents\Image\ImageWorkerWorkspace;
+use SymSvel\Module\Documents\Image\ImageWorkerClient;
+use SymSvel\Module\Documents\Image\ImageWorkerRequest;
+use SymSvel\Module\Documents\Image\LinuxImageWorkerLimits;
 use SymSvel\Module\Documents\Upload\PreparedUpload;
 use SymSvel\Module\Documents\Upload\UploadPreparer;
 use SymSvel\Module\Documents\UploadPolicy;
@@ -178,15 +180,71 @@ final class ImageWorkerGenerationTest extends TestCase
     private function runWorker(ImageWorkerWorkspace $workspace, PreparedUpload $source, ImagePolicy $policy, ImageUsage $usage, bool $confirmed, int $limit, string $fingerprint, string $revision = self::REVISION, string $mode = 'generate'): void
     {
         $supervisor = new ImageWorkerSupervisor(PHP_BINARY, dirname(__DIR__,2).'/bin/image-worker.php', 30);
-        $configuration = json_encode([
-            'policy'=>ImagePolicyCodec::encode($policy),'usage'=>$usage->value,'revision'=>$revision,
-            'mode'=>$mode,'confirmed'=>$confirmed,'fingerprint'=>$fingerprint,
-            'sourceMime'=>$source->mimeType,'sourceSize'=>$source->size,'sourceSha256'=>$source->sha256,
-            'maxPixels'=>4_000_000,'maxWorkingBytes'=>128*1024*1024,'businessMaxBytes'=>null,
-            'maxOutputBytes'=>$limit,'addressSpaceBytes'=>768*1024*1024,'cpuSeconds'=>15,
-            'wallSeconds'=>25,'fileBytes'=>16*1024*1024,
-        ], JSON_THROW_ON_ERROR);
+        $configuration = ImageWorkerRequest::encodeFor(
+            $source,$policy,$revision,$usage,new ImageDecodeBudget(4_000_000,128*1024*1024),
+            new LinuxImageWorkerLimits(768*1024*1024,15,25,16*1024*1024),
+            $limit,null,$mode,$confirmed,$fingerprint,
+        );
         $supervisor->run([dirname(__DIR__,3).'/vendor/autoload.php',$this->root,$workspace->directory(),$configuration]);
+    }
+
+    public function testNativeClientOwnsBothPhasesAndRejectsStaleConfirmation(): void
+    {
+        $source = $this->source();
+        $policy = new ImagePolicy();
+        $client = new ImageWorkerClient(
+            $this->root,new ImageDecodeBudget(4_000_000,128*1024*1024),
+            new LinuxImageWorkerLimits(768*1024*1024,15,25,16*1024*1024),
+            1048576,30,PHP_BINARY,
+        );
+        try {
+            $client->qualify();
+            $report = $client->preflight($source,$policy,self::REVISION,ImageUsage::Gallery);
+            self::assertSame(['modal'],$report->plan->insufficient);
+            self::assertSame([],glob($this->root.'/system/documents-image-work-*'));
+            foreach ([
+                [self::REVISION,false,'documents.upload.image_confirmation_required'],
+                [str_repeat('b',64),true,'documents.upload.image_preflight_changed'],
+            ] as [$revision,$confirmed,$key]) {
+                try {
+                    $client->generate($source,$policy,$revision,ImageUsage::Gallery,$report,$confirmed);
+                    self::fail('Expected preflight refusal.');
+                } catch (\DomainException $error) {
+                    self::assertSame($key,$error->getMessage());
+                }
+                self::assertSame([],glob($this->root.'/system/documents-image-work-*'));
+            }
+            $outputs = $client->generate($source,$policy,self::REVISION,ImageUsage::Gallery,$report,true);
+            try {
+                self::assertSame(['thumbnail','list','cover'],array_keys($outputs));
+                self::assertSame([],glob($this->root.'/system/documents-image-work-*'));
+                foreach ($outputs as $output) {
+                    self::assertSame($output->sha256,hash('sha256',stream_get_contents($output->stream())));
+                }
+            } finally {
+                foreach ($outputs as $output) {
+                    $output->close();
+                }
+            }
+            (new ImageProcessingLock($this->root))->run(function () use ($client,$source,$policy): void {
+                $this->reject(fn () => $client->preflight($source,$policy,self::REVISION,ImageUsage::Cover),
+                    'documents.upload.image_processing_busy');
+            });
+            self::assertSame([],glob($this->root.'/system/documents-image-work-*'));
+        } finally {
+            $source->close();
+        }
+    }
+
+    public function testWrongExecutableCannotQualify(): void
+    {
+        $client = new ImageWorkerClient(
+            $this->root,new ImageDecodeBudget(4_000_000,128*1024*1024),
+            new LinuxImageWorkerLimits(768*1024*1024,15,25,16*1024*1024),
+            1048576,30,'/bin/true',
+        );
+        $this->reject(fn () => $client->qualify(),'documents.upload.image_worker_failed');
+        self::assertSame([],glob($this->root.'/system/documents-image-work-*'));
     }
 
     private function source(): PreparedUpload

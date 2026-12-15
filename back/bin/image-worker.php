@@ -14,10 +14,11 @@ use SymSvel\Module\Documents\Image\ImageWorkerRejection;
 use SymSvel\Module\Documents\Image\ImageWorkerRequest;
 use SymSvel\Module\Documents\Image\ImageWorkerWorkspace;
 
-if (PHP_SAPI !== 'cli' || PHP_OS_FAMILY !== 'Linux' || PHP_VERSION_ID < 80400 || $argc !== 6) {
+if (PHP_SAPI !== 'cli' || PHP_OS_FAMILY !== 'Linux' || PHP_VERSION_ID < 80400
+    || ($argc !== 6 && !($argc === 4 && $argv[3] === 'probe'))) {
     exit(90);
 }
-[$script, $id, $autoload, $root, $directory, $configuration] = $argv;
+[$script, $id, $autoload] = $argv;
 if (!preg_match('/\A[a-f0-9]{32}\z/D', $id)
     || !str_starts_with($autoload, '/') || basename($autoload) !== 'autoload.php'
     || realpath($autoload) !== $autoload || !is_file($autoload) || !is_readable($autoload)) {
@@ -27,6 +28,23 @@ if (!preg_match('/\A[a-f0-9]{32}\z/D', $id)
 // No upward path search, Kernel boot, Dotenv or application configuration.
 require $autoload;
 umask(0077);
+
+if ($argc === 4) {
+    // Bootstrap/capability probe only; resource and actual codec qualification
+    // are separate. Never load a source or create a workspace here.
+    if (!class_exists(ImageWorkerRequest::class)
+        || !function_exists('imagecreatefromstring') || !function_exists('imagecreatetruecolor')
+        || !function_exists('finfo_open') || !function_exists('posix_getrlimit')
+        || !function_exists('posix_setrlimit') || !function_exists('pcntl_signal')
+        || !function_exists('pcntl_signal_get_handler') || !function_exists('pcntl_sigprocmask')
+        || !function_exists('pcntl_alarm') || !defined('POSIX_RLIMIT_AS')
+        || !defined('POSIX_RLIMIT_CPU') || !defined('POSIX_RLIMIT_FSIZE') || !defined('POSIX_RLIMIT_CORE')) {
+        exit(90);
+    }
+    echo ImageWorkerSupervisor::reply($id, 'ok');
+    exit(0);
+}
+[$script, $id, $autoload, $root, $directory, $configuration] = $argv;
 
 try {
     $request = ImageWorkerRequest::decode($configuration);

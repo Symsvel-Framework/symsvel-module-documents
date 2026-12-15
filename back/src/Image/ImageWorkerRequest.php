@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace SymSvel\Module\Documents\Image;
 
 use SymSvel\Module\Documents\UploadPolicy;
+use SymSvel\Module\Documents\Upload\PreparedUpload;
 
 /**
  * @internal Trusted server-to-child parameters, never an HTTP request DTO.
@@ -27,6 +28,35 @@ final readonly class ImageWorkerRequest
         public int $maxOutputBytes,
         public LinuxImageWorkerLimits $limits,
     ) {}
+
+    /** Build the same canonical request used by the child. No client data passthrough. */
+    public static function encodeFor(
+        PreparedUpload $source,
+        ImagePolicy $policy,
+        string $revision,
+        ImageUsage $usage,
+        ImageDecodeBudget $budget,
+        LinuxImageWorkerLimits $limits,
+        int $maxOutputBytes,
+        ?int $businessMaxBytes,
+        string $mode,
+        bool $confirmed,
+        string $fingerprint,
+    ): string {
+        $json = json_encode([
+            'policy'=>ImagePolicyCodec::encode($policy),'usage'=>$usage->value,'revision'=>$revision,
+            'mode'=>$mode,'confirmed'=>$confirmed,'fingerprint'=>$fingerprint,
+            'sourceMime'=>$source->mimeType,'sourceSize'=>$source->size,'sourceSha256'=>$source->sha256,
+            'maxPixels'=>$budget->maxPixels,'maxWorkingBytes'=>$budget->maxWorkingBytes,
+            'businessMaxBytes'=>$businessMaxBytes,'maxOutputBytes'=>$maxOutputBytes,
+            'addressSpaceBytes'=>$limits->addressSpaceBytes,'cpuSeconds'=>$limits->cpuSeconds,
+            'wallSeconds'=>$limits->wallSeconds,'fileBytes'=>$limits->fileBytes,
+        ], JSON_THROW_ON_ERROR);
+        // Reject inconsistent server configuration before staging a workspace.
+        self::decode($json);
+
+        return $json;
+    }
 
     public static function decode(string $json): self
     {

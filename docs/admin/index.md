@@ -113,3 +113,6 @@ EN: experimental worker starts with a minimal environment, without inheriting Ba
 
 FR : le point d'entrée natif Documents est distribué avec le module et testé sans Kernel Back. Aucun nouveau paramètre utilisateur, aucune activation des imports.
 EN: native Documents entry point is distributed with the module and tested without Back Kernel. No new user setting or upload activation.
+
+FR : orchestration interne des deux phases et vérification du PHP CLI sous environnement minimal. Aucun changement de configuration utilisateur ni activation des imports ; qualification de l'hébergement encore requise.
+EN: internal orchestration of both phases and PHP CLI check under minimal environment. No user configuration changes or upload activation; hosting qualification still required.
