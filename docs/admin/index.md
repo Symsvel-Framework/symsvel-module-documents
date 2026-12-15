@@ -101,3 +101,6 @@ EN: end-to-end Linux CI qualification of gallery and cover profiles in a separat
 
 FR : le banc de génération contrôle maintenant un manifeste complet de tâche avant collecte des images ; un résultat partiel ou incohérent ne constitue jamais une génération réussie. Imports inchangés.
 EN: generation bench now checks a complete job manifest before collecting images; partial or inconsistent results never constitute successful generation. Uploads unchanged.
+
+FR : les refus fonctionnels du worker expérimental réutilisent les messages natifs FR/EN (dimensions, animation, confirmation, limites). Aucun diagnostic libre n'est affiché ; la qualification runtime reste ouverte.
+EN: experimental worker functional refusals reuse native FR/EN messages (dimensions, animation, confirmation, limits). No free-form diagnostic is displayed; runtime qualification remains open.

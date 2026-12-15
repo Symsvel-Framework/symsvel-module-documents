@@ -8,6 +8,8 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use SymSvel\Module\Documents\Image\ImageProcessingLock;
 use SymSvel\Module\Documents\Image\ImageWorkerSupervisor;
+use SymSvel\Module\Documents\Image\ImageWorkerRejected;
+use SymSvel\Module\Documents\Image\ImageWorkerRejection;
 
 final class ImageWorkerSupervisorTest extends TestCase
 {
@@ -51,9 +53,23 @@ final class ImageWorkerSupervisorTest extends TestCase
         self::assertFileExists($this->root.'/system/documents-image-processing.lock');
     }
 
+    public function testCanonicalRejectionPreservesOnlyTheTypedReason(): void
+    {
+        try {
+            $this->supervisor()->run([$this->root, 'rejected']);
+            self::fail('Expected functional refusal.');
+        } catch (ImageWorkerRejected $error) {
+            self::assertSame(ImageWorkerRejection::ConfirmationRequired, $error->reason);
+            self::assertSame('documents.upload.image_confirmation_required', $error->getMessage());
+        }
+        $this->supervisor()->run([$this->root, 'normal']);
+        self::assertNull(ImageWorkerRejection::fromFailure(new \RuntimeException('private diagnostic')));
+        self::assertNull(ImageWorkerRejection::fromFailure(new \TypeError('documents.upload.invalid_image')));
+    }
+
     public static function failures(): iterable
     {
-        foreach (['wrong-id','partial','extra','stderr','nonzero','empty','busy-forged','flood','signal'] as $mode) {
+        foreach (['wrong-id','partial','extra','stderr','nonzero','empty','busy-forged','flood','signal','rejected-wrong-exit','rejected-wrong-id','rejected-stderr','rejected-unknown','rejected-duplicate'] as $mode) {
             yield $mode => [$mode, 'documents.upload.image_worker_failed'];
         }
         yield 'timeout' => ['timeout', 'documents.upload.image_worker_timeout'];

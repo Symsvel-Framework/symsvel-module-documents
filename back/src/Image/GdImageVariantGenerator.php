@@ -29,11 +29,10 @@ final class GdImageVariantGenerator
         if ($maxOutputBytes < 1 || $maxOutputBytes > 256 * 1024 * 1024) {
             throw new \InvalidArgumentException('documents.upload.invalid_image_policy');
         }
-        $header = (new ImageHeaderProbe())->inspect($source, $policy, $budget->maxPixels, $businessMaxBytes);
-        $budget->assertFits($header, $source->size, PhpMemoryHeadroom::current());
-        $orientation = (new ImageOrientationProbe())->inspect($source);
-        $dimensions = $orientation->dimensions($header, $policy);
-        $plan = ImageImportPlan::forImage($policy, $dimensions['width'], $dimensions['height'], $source->size, $businessMaxBytes, $usage);
+        $admission = ImageAdmission::inspect($source, $policy, $budget, $businessMaxBytes, $usage);
+        $header = $admission->header;
+        $orientation = $admission->orientation;
+        $plan = $admission->plan;
         $plan->assertConfirmed($confirmed);
 
         // Experimental encoding policy, not a decision for public delivery.
@@ -62,7 +61,7 @@ final class GdImageVariantGenerator
             unset($bytes);
             $this->assertRaster($raster, $header->rawWidth, $header->rawHeight);
             $raster = (new GdImageOrienter())->apply($raster, $orientation);
-            $this->assertRaster($raster, $dimensions['width'], $dimensions['height']);
+            $this->assertRaster($raster, $admission->width, $admission->height);
 
             // No physical output for an exact or confirmed original reference
             // or for a disabled preset. Still decode to check the source.

@@ -75,9 +75,25 @@ final readonly class ImageWorkerSupervisor
         if (!$stderr && $exit === 75 && $stdout === self::reply($id, 'busy')) {
             throw new \RuntimeException('documents.upload.image_processing_busy');
         }
+        if (!$stderr && $exit === 65) {
+            foreach (ImageWorkerRejection::cases() as $reason) {
+                if ($stdout === self::replyRejected($id, $reason)) {
+                    throw new ImageWorkerRejected($reason);
+                }
+            }
+        }
         if ($stderr || $exit !== 0 || $stdout !== self::reply($id, 'ok')) {
             throw new \RuntimeException('documents.upload.image_worker_failed');
         }
+    }
+
+    /** Canonical functional refusal, with no free-form diagnostic text. */
+    public static function replyRejected(string $id, ImageWorkerRejection $reason): string
+    {
+        if (!preg_match('/\A[a-f0-9]{32}\z/D', $id)) {
+            throw new \InvalidArgumentException('documents.upload.image_worker_failed');
+        }
+        return json_encode(['version'=>1,'id'=>$id,'status'=>'rejected','reason'=>$reason->value], JSON_THROW_ON_ERROR)."\n";
     }
 
     /**

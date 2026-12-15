@@ -10,6 +10,7 @@ use SymSvel\Module\Documents\Image\ImageProcessingLock;
 use SymSvel\Module\Documents\Image\ImageUsage;
 use SymSvel\Module\Documents\Image\ImageWorkerSupervisor;
 use SymSvel\Module\Documents\Image\ImageWorkerManifest;
+use SymSvel\Module\Documents\Image\ImageWorkerRejection;
 use SymSvel\Module\Documents\Image\ImageWorkerWorkspace;
 use SymSvel\Module\Documents\Image\LinuxImageWorkerLimits;
 use SymSvel\Module\Documents\Upload\UploadPreparer;
@@ -26,7 +27,7 @@ if ($argc !== 9) {
 umask(0077);
 
 try {
-    (new ImageProcessingLock($root))->run(static function () use ($root, $directory, $configuration, $usage, $confirmation, $digest, $outputLimit): void {
+    $rejection = (new ImageProcessingLock($root))->run(static function () use ($root, $directory, $configuration, $usage, $confirmation, $digest, $outputLimit): ?ImageWorkerRejection {
         if (dirname($directory) !== realpath($root).'/system'
             || !preg_match('/\Adocuments-image-work-[a-f0-9]{32}\z/D', basename($directory))
             || realpath($directory) !== $directory
@@ -55,10 +56,20 @@ try {
             if (!hash_equals($digest, $source->sha256)) {
                 throw new RuntimeException('QA source digest mismatch');
             }
-            $result = (new GdImageVariantGenerator())->generate(
-                $source, $policy, new ImageDecodeBudget(4_000_000, 128*1024*1024),
-                (int) $outputLimit, $confirmation === '1', usage: ImageUsage::from($usage),
-            );
+            try {
+                $result = (new GdImageVariantGenerator())->generate(
+                    $source, $policy, new ImageDecodeBudget(4_000_000, 128*1024*1024),
+                    (int) $outputLimit, $confirmation === '1', usage: ImageUsage::from($usage),
+                );
+            } catch (\InvalidArgumentException | \DomainException | \RuntimeException $error) {
+                $reason = ImageWorkerRejection::fromFailure($error);
+                if ($reason === null) {
+                    throw $error;
+                }
+                // Generator returns no partial set on failure. No workspace
+                // output or manifest is written on this branch.
+                return $reason;
+            }
             try {
                 $metadata = [];
                 foreach ($result['outputs'] as $preset => $output) {
@@ -97,6 +108,7 @@ try {
         } finally {
             $source->close();
         }
+        return null;
     });
 } catch (RuntimeException $error) {
     if ($error->getMessage() !== 'documents.upload.image_processing_busy') {
@@ -104,5 +116,9 @@ try {
     }
     echo ImageWorkerSupervisor::reply($id, 'busy');
     exit(75);
+}
+if ($rejection !== null) {
+    echo ImageWorkerSupervisor::replyRejected($id, $rejection);
+    exit(65);
 }
 echo ImageWorkerSupervisor::reply($id, 'ok');

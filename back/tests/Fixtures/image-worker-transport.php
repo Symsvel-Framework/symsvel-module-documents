@@ -5,6 +5,7 @@ declare(strict_types=1);
 // Synthetic worker, not a production entry point.
 use SymSvel\Module\Documents\Image\ImageProcessingLock;
 use SymSvel\Module\Documents\Image\ImageWorkerSupervisor;
+use SymSvel\Module\Documents\Image\ImageWorkerRejection;
 use SymSvel\Module\Documents\Image\LinuxImageWorkerLimits;
 
 require dirname(__DIR__, 3).'/vendor/autoload.php';
@@ -38,6 +39,21 @@ try {
             exit(2);
         } elseif ($mode === 'empty') {
             exit(0);
+        } elseif ($mode === 'rejected' || $mode === 'rejected-wrong-exit' || $mode === 'rejected-wrong-id'
+            || $mode === 'rejected-stderr' || $mode === 'rejected-unknown' || $mode === 'rejected-duplicate') {
+            $reply = ImageWorkerSupervisor::replyRejected(
+                $mode === 'rejected-wrong-id' ? str_repeat('0', 32) : $id,
+                ImageWorkerRejection::ConfirmationRequired,
+            );
+            if ($mode === 'rejected-stderr') {
+                fwrite(STDERR, 'private synthetic diagnostic');
+            } elseif ($mode === 'rejected-unknown') {
+                $reply = str_replace(ImageWorkerRejection::ConfirmationRequired->value, 'private diagnostic', $reply);
+            } elseif ($mode === 'rejected-duplicate') {
+                $reply = str_replace('"version":1', '"version":1,"version":1', $reply);
+            }
+            echo $reply;
+            exit($mode === 'rejected-wrong-exit' ? 0 : 65);
         } elseif ($mode === 'busy-forged') {
             echo ImageWorkerSupervisor::reply($id, 'busy');
             exit(0);

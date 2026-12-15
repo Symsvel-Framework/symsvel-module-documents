@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace SymSvel\Module\Documents\Tests\Integration;
 
 use PHPUnit\Framework\TestCase;
-use SymSvel\Module\Documents\Image\ImageImportPlan;
+use SymSvel\Module\Documents\Image\ImageAdmission;
+use SymSvel\Module\Documents\Image\ImageDecodeBudget;
+use SymSvel\Module\Documents\Image\ImageWorkerRejected;
+use SymSvel\Module\Documents\Image\ImageWorkerRejection;
 use SymSvel\Module\Documents\Image\ImagePolicy;
 use SymSvel\Module\Documents\Image\ImagePolicyCodec;
 use SymSvel\Module\Documents\Image\ImageProcessingLock;
@@ -74,11 +77,16 @@ final class ImageWorkerGenerationTest extends TestCase
             // Missing gallery warning confirmation and a one-byte output
             // ceiling both refuse the job. No successful report or variant.
             foreach ([
-                [ImageUsage::Gallery, false, 1048576],
-                [ImageUsage::Cover, false, 1],
-            ] as [$usage,$confirmed,$limit]) {
+                [ImageUsage::Gallery, false, 1048576, ImageWorkerRejection::ConfirmationRequired],
+                [ImageUsage::Cover, false, 1, ImageWorkerRejection::VariantTooLarge],
+            ] as [$usage,$confirmed,$limit,$reason]) {
                 $workspace = ImageWorkerWorkspace::stage($this->root, $source, $policy->maxBytes);
-                $this->reject(fn () => $this->runWorker($workspace,$source,$policy,$usage,$confirmed,$limit), 'documents.upload.image_worker_failed');
+                try {
+                    $this->runWorker($workspace,$source,$policy,$usage,$confirmed,$limit);
+                    self::fail('Expected typed generation refusal.');
+                } catch (ImageWorkerRejected $error) {
+                    self::assertSame($reason,$error->reason);
+                }
                 self::assertSame(['.','..','source.bin'], scandir($workspace->directory()));
                 $workspace->cleanup();
             }
@@ -100,8 +108,13 @@ final class ImageWorkerGenerationTest extends TestCase
     {
         $workspace = ImageWorkerWorkspace::stage($this->root, $source, $policy->maxBytes);
         $this->runWorker($workspace,$source,$policy,$usage,$confirmed,1048576);
-        // Independent expected plan from known, synthetic source geometry.
-        $expected = ImageImportPlan::forImage($policy, 3840, 960, $source->size, usage:$usage);
+        // In the synthetic test process only: derive the expected plan
+        // independently from actual staged bytes, never the child manifest.
+        // Production admission must itself run in a qualified bounded child.
+        $admission = ImageAdmission::inspect($source,$policy,new ImageDecodeBudget(4_000_000,128*1024*1024),usage:$usage);
+        self::assertSame(3840,$admission->width);
+        self::assertSame(960,$admission->height);
+        $expected = $admission->plan;
         $collected = $workspace->collectResult($source, $policy, $expected, $confirmed, 1048576);
         try {
             self::assertSame($expectedSlots, array_keys($collected));
