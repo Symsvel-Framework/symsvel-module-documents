@@ -176,20 +176,21 @@ final class DocumentRepository
         });
     }
 
-    /** @internal Maintenance, inside abandonment of the owning generation. */
-    public function requestPendingGenerationOutputDeletion(Document $document): void
+    /** @internal Maintenance, inside withdrawal of the owning generation. */
+    public function requestGenerationOutputDeletion(Document $document, string $state): void
     {
         if (!$this->connection->isAutoCommit() || !$this->connection->isTransactionActive()) {
             throw new \RuntimeException('documents.lifecycle.active_transaction');
         }
         // The generation repository must have detached this exact slot in
         // the same transaction. Other foreign-key restrictions remain active.
-        if ($this->findPending($document->id) != $document) {
+        if (!in_array($state,['pending','ready'],true)
+            || $this->findByState($document->id,$state) != $document) {
             throw new \RuntimeException('documents.lifecycle.recovery_conflict');
         }
         $this->recordDeletionIntent($document);
         if (1 !== $this->connection->delete(self::TABLE, [
-            'id'=>$document->id,'state'=>'pending','storage_identity'=>$document->storageIdentity(),
+            'id'=>$document->id,'state'=>$state,'storage_identity'=>$document->storageIdentity(),
         ])) {
             throw new \RuntimeException('documents.lifecycle.deletion_incomplete');
         }

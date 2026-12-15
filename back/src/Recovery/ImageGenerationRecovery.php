@@ -33,22 +33,39 @@ final readonly class ImageGenerationRecovery
         return $this->generations->pendingIds($limit,$after);
     }
 
-    /**
-     * @return array{generation:ImageGeneration,original:RecoveryStatus,outputs:array<string,RecoveryStatus>}|null
-     */
+    /** @return list<string> */
+    public function readyIdsForOriginal(string $originalId, int $limit = 100, ?string $after = null): array
+    {
+        return $this->generations->readyIdsForOriginal($originalId,$limit,$after);
+    }
+
+    /** @return array{generation:ImageGeneration,original:RecoveryStatus,outputs:array<string,RecoveryStatus>}|null */
     public function inspect(string $id): ?array
     {
-        $generation = $this->generations->findPending($id);
+        return $this->inspectGeneration($id,false);
+    }
+
+    /** @return array{generation:ImageGeneration,original:RecoveryStatus,outputs:array<string,RecoveryStatus>}|null */
+    public function inspectReady(string $id): ?array
+    {
+        return $this->inspectGeneration($id,true);
+    }
+
+    /** @return array{generation:ImageGeneration,original:RecoveryStatus,outputs:array<string,RecoveryStatus>}|null */
+    private function inspectGeneration(string $id, bool $ready): ?array
+    {
+        $generation = $ready ? $this->generations->find($id) : $this->generations->findPending($id);
         if ($generation === null) {
             return null;
         }
         $outputs = [];
         foreach ($generation->outputs as $slot=>$output) {
-            if ($this->documents->findPending($output->id) != $output) {
+            $current = $ready ? $this->documents->find($output->id) : $this->documents->findPending($output->id);
+            if ($current != $output) {
                 // Inconsistent metadata is not evidence of missing bytes.
                 throw self::conflict();
             }
-            $status = $this->integrity->inspectCreation($output->id);
+            $status = $ready ? $this->integrity->inspectReady($output->id) : $this->integrity->inspectCreation($output->id);
             if ($status === RecoveryStatus::NOT_FOUND) {
                 throw self::conflict();
             }
@@ -97,6 +114,31 @@ final readonly class ImageGenerationRecovery
         // No physical deletion, no modification of the original, no
         // publication, no automatic acknowledgement of absent files.
         return $this->generations->abandonPending($report['generation']);
+    }
+
+    /**
+     * Explicit retirement of one private ready generation. The caller must
+     * already have established quiescence and the absence of all business
+     * references/public projections, including historical revisions.
+     * Never choose a generation merely from age or current settings.
+     *
+     * @return list<string> IDs to reconcile through DocumentRecovery.
+     */
+    public function retire(string $id): array
+    {
+        $this->documents->assertIndependentWrite();
+        $report = $this->inspectReady($id) ?? throw self::conflict();
+        // Inconsistent or missing files belong to a separate investigation.
+        // Do not discard an otherwise usable generation on an unverified volume.
+        if ($report['original'] !== RecoveryStatus::VERIFIED) {
+            throw self::conflict();
+        }
+        foreach ($report['outputs'] as $status) {
+            if ($status !== RecoveryStatus::VERIFIED) {
+                throw self::conflict();
+            }
+        }
+        return $this->generations->retireReady($report['generation']);
     }
 
     private static function conflict(): \RuntimeException

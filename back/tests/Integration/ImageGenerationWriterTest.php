@@ -243,6 +243,95 @@ final class ImageGenerationWriterTest extends TestCase
         self::assertSame(RecoveryStatus::VERIFIED,$native->inspectReady($this->original->id));
     }
 
+    public function testRetirementPreservesOtherGenerationsAndRespectsReferences(): void
+    {
+        $outputs = $this->outputs();
+        try {
+            $older = $this->generation($outputs);
+            $newer = $this->generation($outputs);
+            $this->writer()->store($older,$outputs);
+            $this->writer()->store($newer,$outputs);
+            $pending = $this->generation($outputs);
+            $this->generations->reserve($pending);
+            $recovery = new ImageGenerationRecovery($this->documents,$this->generations,$this->storage);
+            $native = new DocumentRecovery($this->documents,$this->storage);
+            $ids = [$older->id,$newer->id];
+            sort($ids,SORT_STRING);
+            self::assertSame($ids,$recovery->readyIdsForOriginal($this->original->id));
+            self::assertSame([$ids[0]],$recovery->readyIdsForOriginal($this->original->id,1));
+            self::assertSame([$ids[1]],$recovery->readyIdsForOriginal($this->original->id,1,$ids[0]));
+            self::assertSame([],$recovery->readyIdsForOriginal(str_repeat('f',32)));
+            self::assertNull($recovery->inspectReady($pending->id));
+            $this->expectConflict(fn () => $recovery->retire($pending->id));
+            $report = $recovery->inspectReady($older->id);
+            self::assertEquals($older,$report['generation']);
+            self::assertSame(RecoveryStatus::VERIFIED,$report['original']);
+            self::assertSame(array_fill_keys(['thumbnail','list','cover'],RecoveryStatus::VERIFIED),$report['outputs']);
+
+            $cover = $older->outputs['cover'];
+            $path = $this->root.'/private/'.$cover->storageKey;
+            file_put_contents($path,'unexpected bytes');
+            $this->expectConflict(fn () => $recovery->retire($older->id));
+            self::assertSame([],$native->deletionIds());
+            file_put_contents($path,'verified synthetic cover');
+
+            // Simulate either a historical generation reference or a direct
+            // derivative reference. The fixture cleans this table first.
+            $this->connection->executeStatement('CREATE TABLE example_relation (generation_id VARCHAR(32) NULL, document_id VARCHAR(32) NULL, CONSTRAINT fk_example_generation FOREIGN KEY (generation_id) REFERENCES symsvel_image_generations(id) ON DELETE RESTRICT, CONSTRAINT fk_example_document FOREIGN KEY (document_id) REFERENCES symsvel_documents(id) ON DELETE RESTRICT)');
+            foreach ([
+                ['generation_id'=>$older->id,'document_id'=>null],
+                ['generation_id'=>null,'document_id'=>$cover->id],
+            ] as $reference) {
+                $this->connection->insert('example_relation',$reference);
+                try {
+                    $recovery->retire($older->id);
+                    self::fail('Expected restrictive business reference.');
+                } catch (ForeignKeyConstraintViolationException) {
+                    self::assertEquals($older,$this->generations->find($older->id));
+                    self::assertSame([],$native->deletionIds());
+                    foreach ($older->outputs as $output) {
+                        self::assertEquals($output,$this->documents->find($output->id));
+                        self::assertSame($older->id,$this->documents->generationIdForOutput($output->id));
+                        self::assertSame(RecoveryStatus::VERIFIED,$native->inspectReady($output->id));
+                    }
+                }
+                $this->connection->executeStatement('DELETE FROM example_relation');
+            }
+
+            $retired = $recovery->retire($older->id);
+            self::assertSame(array_values(array_map(fn (Document $document)=>$document->id,$older->outputs)),$retired);
+            self::assertNull($recovery->inspectReady($older->id));
+            self::assertSame([$newer->id],$recovery->readyIdsForOriginal($this->original->id));
+            self::assertEquals($newer,$this->generations->find($newer->id));
+            self::assertEquals($pending,$this->generations->findPending($pending->id));
+            foreach ($retired as $id) {
+                self::assertNull($this->documents->find($id));
+                self::assertSame(RecoveryStatus::PRESENT,$native->inspectDeletion($id));
+                $native->resumeDeletion($id);
+            }
+            self::assertSame([],$native->deletionIds());
+            self::assertSame(RecoveryStatus::VERIFIED,$native->inspectReady($this->original->id));
+            foreach ($newer->outputs as $output) {
+                self::assertSame(RecoveryStatus::VERIFIED,$native->inspectReady($output->id));
+            }
+        } finally {
+            foreach ($outputs as $output) { $output->close(); }
+        }
+    }
+
+    public function testRetiringOriginalOnlyGenerationDoesNotDeleteOriginal(): void
+    {
+        $generation = ImageGeneration::prepare($this->original,new ImagePolicy(coverMaxWidth:3840),str_repeat('b',64),ImageUsage::Cover,3840,960,false,[]);
+        $this->writer()->store($generation,[]);
+        $recovery = new ImageGenerationRecovery($this->documents,$this->generations,$this->storage);
+        self::assertSame([],$recovery->retire($generation->id));
+        self::assertNull($this->generations->find($generation->id));
+        $native = new DocumentRecovery($this->documents,$this->storage);
+        self::assertSame([],$native->deletionIds());
+        self::assertSame(RecoveryStatus::VERIFIED,$native->inspectReady($this->original->id));
+        self::assertSame(1,(int)$this->connection->fetchOne('SELECT COUNT(*) FROM symsvel_documents'));
+    }
+
     private function writeSlot(ImageGeneration $generation,array $outputs,string $slot): void
     {
         $this->storage->write(StorageSpace::PRIVATE,$generation->outputs[$slot]->storageKey,$outputs[$slot]->stream());

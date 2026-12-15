@@ -89,9 +89,28 @@ final readonly class ImageGenerationRepository
      */
     public function abandonPending(ImageGeneration $generation): array
     {
+        return $this->withdraw($generation,'pending');
+    }
+
+    /**
+     * @internal Maintenance only. Caller must establish that no business
+     * reference or public projection requires this exact generation.
+     * Restrictive foreign keys remain authoritative in the transaction.
+     *
+     * @return list<string> Derivative deletion intent IDs.
+     */
+    public function retireReady(ImageGeneration $generation): array
+    {
+        return $this->withdraw($generation,'ready');
+    }
+
+    /** @return list<string> */
+    private function withdraw(ImageGeneration $generation, string $state): array
+    {
         $this->documents->assertIndependentWrite();
-        return $this->connection->transactional(function () use ($generation): array {
-            if ($this->findPending($generation->id) != $generation) {
+        return $this->connection->transactional(function () use ($generation,$state): array {
+            $current = $state === 'ready' ? $this->find($generation->id) : $this->findPending($generation->id);
+            if ($current != $generation) {
                 throw self::conflict();
             }
             $ids = [];
@@ -101,14 +120,36 @@ final readonly class ImageGenerationRepository
                 ]) !== 1) {
                     throw self::conflict();
                 }
-                $this->documents->requestPendingGenerationOutputDeletion($output);
+                $this->documents->requestGenerationOutputDeletion($output,$state);
                 $ids[] = $output->id;
             }
-            if ($this->connection->delete(self::TABLE,['id'=>$generation->id,'state'=>'pending']) !== 1) {
+            if ($this->connection->delete(self::TABLE,['id'=>$generation->id,'state'=>$state]) !== 1) {
                 throw self::conflict();
             }
             return $ids;
         });
+    }
+
+    /**
+     * @internal Explicit maintenance inventory for one original. No implicit
+     * latest/current selection, and no eligibility-to-delete inference.
+     *
+     * @return list<string>
+     */
+    public function readyIdsForOriginal(string $originalId, int $limit = 100, ?string $after = null): array
+    {
+        if (!self::validId($originalId) || $limit < 1 || $limit > 1000
+            || ($after !== null && !self::validId($after))) {
+            throw new \InvalidArgumentException('documents.lifecycle.invalid_recovery_query');
+        }
+        $query = $this->connection->createQueryBuilder()->select('id')->from(self::TABLE)
+            ->where('original_id = :original')->setParameter('original',$originalId)
+            ->andWhere('state = :state')->setParameter('state','ready')
+            ->orderBy('id','ASC')->setMaxResults($limit);
+        if ($after !== null) {
+            $query->andWhere('id > :after')->setParameter('after',$after);
+        }
+        return $query->executeQuery()->fetchFirstColumn();
     }
 
     /** @return list<string> */
