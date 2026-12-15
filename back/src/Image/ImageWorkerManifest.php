@@ -55,6 +55,7 @@ final class ImageWorkerManifest
         }
         $json = json_encode([
             'version'=>1,
+            'planVersion'=>$plan->version,
             'job'=>$job,
             'source'=>['size'=>$source->size,'sha256'=>$source->sha256,'mime'=>$source->mimeType],
             'policy'=>hash('sha256', ImagePolicyCodec::encode($policy)),

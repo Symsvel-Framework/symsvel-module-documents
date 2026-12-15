@@ -26,6 +26,7 @@ final readonly class ImageGeneration
         public bool $confirmed,
         public array $outputs,
         \DateTimeImmutable $createdAt,
+        int $planVersion = ImageImportPlan::CURRENT_VERSION,
     ) {
         if (!preg_match('/\A[a-f0-9]{32}\z/D',$id)
             || !preg_match('/\A[a-f0-9]{64}\z/D',$policyRevision)
@@ -33,7 +34,7 @@ final readonly class ImageGeneration
             throw self::invalid();
         }
         $mime = ImageWorkerManifest::outputMime($original->mimeType);
-        $this->plan = ImageImportPlan::forImage($policy,$width,$height,$original->size,usage:$usage);
+        $this->plan = ImageImportPlan::forImage($policy,$width,$height,$original->size,usage:$usage,version:$planVersion);
         $this->plan->assertConfirmed($confirmed);
         $expected = [];
         foreach ($this->plan->variants as $slot=>$variant) {

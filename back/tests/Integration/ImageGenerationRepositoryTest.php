@@ -134,6 +134,23 @@ final class ImageGenerationRepositoryTest extends TestCase
         }
     }
 
+    public function testStoredPlanVersionIsRequiredForHistoricalReads(): void
+    {
+        $generation = $this->generation(ImageUsage::Gallery);
+        $this->generations->reserve($generation);
+        self::assertSame(1,$generation->plan->version);
+        self::assertSame(1,(int)$this->connection->fetchOne(
+            'SELECT plan_version FROM symsvel_image_generations WHERE id = ?',[$generation->id],
+        ));
+        self::assertSame(1,$this->generations->findPending($generation->id)->plan->version);
+        $this->generations->promoteVerified($generation);
+        self::assertEquals($generation,$this->generations->find($generation->id));
+        $this->connection->update('symsvel_image_generations',['plan_version'=>999],['id'=>$generation->id]);
+        $this->expectException(\UnexpectedValueException::class);
+        $this->expectExceptionMessage('documents.metadata.corrupt');
+        $this->generations->find($generation->id);
+    }
+
     private function generation(ImageUsage $usage): ImageGeneration
     {
         $outputs = [];

@@ -24,7 +24,10 @@ final class ImageWorkerManifestTest extends TestCase
             $json = ImageWorkerManifest::encode($job,$source,$policy,$plan,false,1000,$outputs);
             self::assertSame($outputs,ImageWorkerManifest::decode($json,$job,$source,$policy,$plan,false,1000));
             $data = json_decode($json,true,12,JSON_THROW_ON_ERROR);
+            self::assertSame(1,$data['planVersion']);
             $changes = [
+                array_replace($data,['planVersion'=>2]),
+                array_diff_key($data,['planVersion'=>true]),
                 array_replace($data,['job'=>'documents-image-work-'.str_repeat('d',32)]),
                 array_replace($data,['source'=>array_replace($data['source'],['sha256'=>str_repeat('d',64)])]),
                 array_replace($data,['policy'=>str_repeat('d',64)]),

@@ -12,6 +12,28 @@ use Symfony\Component\Yaml\Yaml;
 
 final class ImageImportPlanTest extends TestCase
 {
+    public function testHistoricalPlanVersionIsExplicitAndUnknownVersionsFailClosed(): void
+    {
+        $policy = new ImagePolicy();
+        $gallery = ImageImportPlan::forImage($policy,3840,960,1024,version:1);
+        self::assertSame(1,$gallery->version);
+        self::assertSame([
+            'thumbnail'=>['mode'=>'generate','width'=>160,'height'=>40],
+            'list'=>['mode'=>'generate','width'=>480,'height'=>120],
+            'cover'=>['mode'=>'generate','width'=>1600,'height'=>400],
+            'modal'=>['mode'=>'original','width'=>3840,'height'=>960],
+        ],$gallery->variants);
+        self::assertSame(['modal'],$gallery->insufficient);
+        $cover = ImageImportPlan::forImage($policy,3840,960,1024,usage:ImageUsage::Cover,version:1);
+        self::assertSame(1,$cover->version);
+        self::assertSame(['cover'=>['mode'=>'generate','width'=>1920,'height'=>480]],$cover->variants);
+        self::assertSame([], $cover->insufficient);
+        self::assertSame(ImageImportPlan::CURRENT_VERSION,ImageImportPlan::forImage($policy,3840,960,1024)->version);
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('documents.upload.invalid_image_policy');
+        ImageImportPlan::forImage($policy,3840,960,1024,version:999);
+    }
+
     public function testSmallImageUsesOriginalForInsufficientPresetsOnly(): void
     {
         $plan = ImageImportPlan::forImage(new ImagePolicy(), 800, 600, 1024);

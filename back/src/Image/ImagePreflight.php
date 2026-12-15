@@ -48,6 +48,7 @@ final readonly class ImagePreflight
 
         return new self($plan, $width, $height, [
             'version'=>1,
+            'planVersion'=>$plan->version,
             'source'=>['size'=>$source->size,'sha256'=>$source->sha256,'mime'=>$source->mimeType],
             'policy'=>hash('sha256', ImagePolicyCodec::encode($policy)),
             'policyRevision'=>$policyRevision,

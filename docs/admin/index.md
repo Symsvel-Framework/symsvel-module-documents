@@ -131,3 +131,6 @@ EN: in maintenance, an interrupted private generation may be inspected and expli
 
 FR : le retrait d'une génération privée finalisée est une décision de maintenance explicite. L'original et les autres générations restent inchangés. Toute référence active ou historique doit être vérifiée par le consommateur ; les FK restrictives protègent les références déclarées. Les dérivés sont transférés au journal natif avant suppression physique. Pas de nettoyage automatique ni de changement des imports.
 EN: retiring a completed private generation is an explicit maintenance decision. Original and other generations remain unchanged. Consumers must verify every active/historical reference; restrictive FKs protect declared references. Derivatives transfer to the native journal before physical deletion. No automatic cleanup or upload changes.
+
+FR : chaque génération conserve la version de son plan avec ses réglages historiques. Une version non reconnue est refusée ; aucun recalcul automatique avec un autre contrat. Aucun changement des formats actuels.
+EN: each generation retains its plan version with historical settings. Unrecognized versions are rejected; no automatic recalculation under another contract. Current formats unchanged.

@@ -24,12 +24,15 @@ final class ImagePreflightTest extends TestCase
         try {
             $report = ImagePreflight::forDimensions($source,$policy,$revision,$budget,1048576,ImageUsage::Gallery,3840,960);
             $json = $report->encode($job);
+            self::assertSame(1,json_decode($json,true,12,JSON_THROW_ON_ERROR)['preflight']['planVersion']);
             $decoded = ImagePreflight::decode($json,$job,$source,$policy,$revision,$budget,1048576,ImageUsage::Gallery);
             self::assertSame($report->fingerprint(),$decoded->fingerprint());
             self::assertSame(['modal'],$decoded->plan->insufficient);
             $decoded->assertCurrent($report->fingerprint());
             foreach ([
                 $json.' ',
+                str_replace('"planVersion":1','"planVersion":2',$json),
+                str_replace('"planVersion":1,','',$json),
                 str_replace('"version":1','"version":1,"version":1',$json),
                 str_replace('"width":3840','"width":3800',$json),
                 str_replace('"modal"','"extra"',$json),

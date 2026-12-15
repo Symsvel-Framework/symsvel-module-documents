@@ -38,6 +38,7 @@ final readonly class ImageGenerationRepository
                 'id'=>$generation->id,'original_id'=>$generation->original->id,
                 'original_sha256'=>$generation->original->sha256,'image_usage'=>$generation->usage->value,
                 'policy'=>ImagePolicyCodec::encode($generation->policy),'policy_revision'=>$generation->policyRevision,
+                'plan_version'=>$generation->plan->version,
                 'width'=>$generation->width,'height'=>$generation->height,'confirmed'=>$generation->confirmed ? 1 : 0,
                 'created_at'=>$generation->createdAt,'state'=>'pending',
             ],['created_at'=>Types::DATETIME_IMMUTABLE]);
@@ -179,10 +180,11 @@ final readonly class ImageGenerationRepository
             $original = $this->documents->find((string)$row['original_id']);
             $width = filter_var($row['width'],FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
             $height = filter_var($row['height'],FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+            $planVersion = filter_var($row['plan_version'],FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
             $confirmed = (string)$row['confirmed'];
             $date = \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s',(string)$row['created_at'],new \DateTimeZone('UTC'));
             if ($original === null || !hash_equals($original->sha256,(string)$row['original_sha256'])
-                || $width === false || $height === false || !in_array($confirmed,['0','1'],true)
+                || $width === false || $height === false || $planVersion === false || !in_array($confirmed,['0','1'],true)
                 || $date === false || $date->format('Y-m-d H:i:s') !== $row['created_at']) {
                 throw self::corrupt();
             }
@@ -191,7 +193,7 @@ final readonly class ImageGenerationRepository
                 throw self::corrupt();
             }
             $usage = ImageUsage::from((string)$row['image_usage']);
-            $plan = ImageImportPlan::forImage($policy,$width,$height,$original->size,usage:$usage);
+            $plan = ImageImportPlan::forImage($policy,$width,$height,$original->size,usage:$usage,version:$planVersion);
             $slots = [];
             $query = $this->connection->createQueryBuilder()->select('slot','document_id')->from(self::SLOTS)
                 ->where('generation_id = :id')->setParameter('id',$id)->setMaxResults(5);
@@ -221,7 +223,7 @@ final readonly class ImageGenerationRepository
                 $outputs[$slot] = $document;
             }
             return new ImageGeneration(
-                $id,$original,$policy,(string)$row['policy_revision'],$usage,$width,$height,$confirmed === '1',$outputs,$date,
+                $id,$original,$policy,(string)$row['policy_revision'],$usage,$width,$height,$confirmed === '1',$outputs,$date,$planVersion,
             );
         } catch (\InvalidArgumentException | \DomainException | \ValueError $error) {
             throw self::corrupt();

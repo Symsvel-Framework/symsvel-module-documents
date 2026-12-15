@@ -18,6 +18,7 @@ final class Version20261215070000 extends AbstractMigration
         $table->addColumn('image_usage','string',['length'=>16]);
         $table->addColumn('policy','text');
         $table->addColumn('policy_revision','string',['length'=>64]);
+        $table->addColumn('plan_version','smallint');
         $table->addColumn('width','integer');
         $table->addColumn('height','integer');
         $table->addColumn('confirmed','smallint');

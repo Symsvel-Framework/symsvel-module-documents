@@ -10,6 +10,8 @@ namespace SymSvel\Module\Documents\Image;
  */
 final readonly class ImageImportPlan
 {
+    public const CURRENT_VERSION = 1;
+
     /**
      * @param array<string,array{mode:'generate'|'original'|'disabled',width:int,height:int}> $variants
      * @param list<string> $insufficient
@@ -18,10 +20,28 @@ final readonly class ImageImportPlan
         public array $variants,
         public array $insufficient,
         public ImageUsage $usage,
+        public int $version,
     ) {}
 
-    public static function forImage(ImagePolicy $policy, int $width, int $height, int $bytes, ?int $businessMaxBytes = null, ImageUsage $usage = ImageUsage::Gallery): self
-    {
+    public static function forImage(
+        ImagePolicy $policy, int $width, int $height, int $bytes,
+        ?int $businessMaxBytes = null, ImageUsage $usage = ImageUsage::Gallery,
+        int $version = self::CURRENT_VERSION,
+    ): self {
+        return match ($version) {
+            1 => self::versionOne($policy,$width,$height,$bytes,$businessMaxBytes,$usage),
+            default => throw new \InvalidArgumentException('documents.upload.invalid_image_policy'),
+        };
+    }
+
+    /**
+     * Historical v1 geometry and admission arithmetic. Do not change
+     * semantics of this branch when introducing a later planning version.
+     */
+    private static function versionOne(
+        ImagePolicy $policy, int $width, int $height, int $bytes,
+        ?int $businessMaxBytes, ImageUsage $usage,
+    ): self {
         if ($width < 1 || $height < 1 || $bytes < 1 || ($businessMaxBytes !== null && $businessMaxBytes < 1)) {
             throw new \InvalidArgumentException('documents.upload.invalid_image');
         }
@@ -42,7 +62,7 @@ final readonly class ImageImportPlan
                 'mode'=>$targetWidth === $width ? 'original' : 'generate',
                 'width'=>$targetWidth,
                 'height'=>$targetHeight,
-            ]], [], $usage);
+            ]], [], $usage, 1);
         }
 
         $variants = [];
@@ -75,7 +95,7 @@ final readonly class ImageImportPlan
                 'height'=>$targetHeight,
             ];
         }
-        return new self($variants, $insufficient, $usage);
+        return new self($variants, $insufficient, $usage, 1);
     }
 
     public function requiresConfirmation(): bool
