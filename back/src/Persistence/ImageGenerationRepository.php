@@ -1,0 +1,165 @@
+<?php
+
+declare(strict_types=1);
+
+namespace SymSvel\Module\Documents\Persistence;
+
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Types\Types;
+use SymSvel\Module\Documents\Image\ImageGeneration;
+use SymSvel\Module\Documents\Image\ImagePolicyCodec;
+use SymSvel\Module\Documents\Image\ImageImportPlan;
+use SymSvel\Module\Documents\Image\ImageUsage;
+
+/**
+ * @internal Metadata only, no filesystem mutation or authorization.
+ * Reserve all rows before writing derivative bytes; publish the generation
+ * only after every derivative is independently ready and verified by caller.
+ */
+final readonly class ImageGenerationRepository
+{
+    private const TABLE = 'symsvel_image_generations';
+    private const SLOTS = 'symsvel_image_generation_slots';
+    private DocumentRepository $documents;
+
+    public function __construct(private Connection $connection)
+    {
+        $this->documents = new DocumentRepository($connection);
+    }
+
+    public function reserve(ImageGeneration $generation): void
+    {
+        $this->documents->assertIndependentWrite();
+        $this->connection->transactional(function () use ($generation): void {
+            if ($this->documents->find($generation->original->id) != $generation->original) {
+                throw self::conflict();
+            }
+            $this->connection->insert(self::TABLE,[
+                'id'=>$generation->id,'original_id'=>$generation->original->id,
+                'original_sha256'=>$generation->original->sha256,'usage'=>$generation->usage->value,
+                'policy'=>ImagePolicyCodec::encode($generation->policy),'policy_revision'=>$generation->policyRevision,
+                'width'=>$generation->width,'height'=>$generation->height,'confirmed'=>$generation->confirmed ? 1 : 0,
+                'created_at'=>$generation->createdAt,'state'=>'pending',
+            ],['created_at'=>Types::DATETIME_IMMUTABLE]);
+            foreach ($generation->outputs as $slot=>$document) {
+                $this->documents->reserveGenerationOutput($document);
+                $this->connection->insert(self::SLOTS,[
+                    'generation_id'=>$generation->id,'slot'=>$slot,'document_id'=>$document->id,
+                ]);
+            }
+        });
+    }
+
+    public function find(string $id): ?ImageGeneration
+    {
+        return $this->read($id,'ready',true);
+    }
+
+    public function findPending(string $id): ?ImageGeneration
+    {
+        return $this->read($id,'pending',false);
+    }
+
+    /** Caller must verify physical integrity, not just ready metadata. */
+    public function markReady(string $id): void
+    {
+        $this->documents->assertIndependentWrite();
+        $this->connection->transactional(function () use ($id): void {
+            if ($this->read($id,'pending',true) === null
+                || $this->connection->update(self::TABLE,['state'=>'ready'],['id'=>$id,'state'=>'pending']) !== 1) {
+                throw self::conflict();
+            }
+        });
+    }
+
+    /** @return list<string> */
+    public function pendingIds(int $limit = 100, ?string $after = null): array
+    {
+        if ($limit < 1 || $limit > 1000 || ($after !== null && !self::validId($after))) {
+            throw new \InvalidArgumentException('documents.lifecycle.invalid_recovery_query');
+        }
+        $query = $this->connection->createQueryBuilder()->select('id')->from(self::TABLE)
+            ->where('state = :state')->setParameter('state','pending')->orderBy('id','ASC')->setMaxResults($limit);
+        if ($after !== null) {
+            $query->andWhere('id > :after')->setParameter('after',$after);
+        }
+        return $query->executeQuery()->fetchFirstColumn();
+    }
+
+    private function read(string $id, string $state, bool $readyOutputs): ?ImageGeneration
+    {
+        if (!self::validId($id)) {
+            throw new \InvalidArgumentException('documents.metadata.invalid');
+        }
+        $row = $this->connection->fetchAssociative('SELECT * FROM '.self::TABLE.' WHERE id = ? AND state = ?',[$id,$state]);
+        if ($row === false) {
+            return null;
+        }
+        try {
+            $original = $this->documents->find((string)$row['original_id']);
+            $width = filter_var($row['width'],FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+            $height = filter_var($row['height'],FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+            $confirmed = (string)$row['confirmed'];
+            $date = \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s',(string)$row['created_at'],new \DateTimeZone('UTC'));
+            if ($original === null || !hash_equals($original->sha256,(string)$row['original_sha256'])
+                || $width === false || $height === false || !in_array($confirmed,['0','1'],true)
+                || $date === false || $date->format('Y-m-d H:i:s') !== $row['created_at']) {
+                throw self::corrupt();
+            }
+            $policy = ImagePolicyCodec::decode((string)$row['policy']);
+            if (ImagePolicyCodec::encode($policy) !== $row['policy']) {
+                throw self::corrupt();
+            }
+            $usage = ImageUsage::from((string)$row['usage']);
+            $plan = ImageImportPlan::forImage($policy,$width,$height,$original->size,usage:$usage);
+            $slots = [];
+            $query = $this->connection->createQueryBuilder()->select('slot','document_id')->from(self::SLOTS)
+                ->where('generation_id = :id')->setParameter('id',$id)->setMaxResults(5);
+            foreach ($query->executeQuery()->fetchAllAssociative() as $link) {
+                $slot = (string)$link['slot'];
+                if (isset($slots[$slot]) || ($plan->variants[$slot]['mode'] ?? null) !== 'generate') {
+                    throw self::corrupt();
+                }
+                $slots[$slot] = (string)$link['document_id'];
+            }
+            $outputs = [];
+            foreach ($plan->variants as $slot=>$variant) {
+                if ($variant['mode'] !== 'generate') {
+                    continue;
+                }
+                $documentId = $slots[$slot] ?? throw self::corrupt();
+                $document = $this->documents->find($documentId);
+                if ($document === null && !$readyOutputs) {
+                    $document = $this->documents->findPending($documentId);
+                }
+                if ($document === null) {
+                    if ($state === 'pending' && $readyOutputs) {
+                        throw self::conflict();
+                    }
+                    throw self::corrupt();
+                }
+                $outputs[$slot] = $document;
+            }
+            return new ImageGeneration(
+                $id,$original,$policy,(string)$row['policy_revision'],$usage,$width,$height,$confirmed === '1',$outputs,$date,
+            );
+        } catch (\InvalidArgumentException | \DomainException | \ValueError $error) {
+            throw self::corrupt();
+        }
+    }
+
+    private static function validId(string $id): bool
+    {
+        return preg_match('/\A[a-f0-9]{32}\z/D',$id) === 1;
+    }
+
+    private static function corrupt(): \UnexpectedValueException
+    {
+        return new \UnexpectedValueException('documents.metadata.corrupt');
+    }
+
+    private static function conflict(): \RuntimeException
+    {
+        return new \RuntimeException('documents.lifecycle.incomplete');
+    }
+}

@@ -14,6 +14,7 @@ use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\DBAL\Schema\Schema;
 use DoctrineMigrations\Version20261202120000;
 use DoctrineMigrations\Version20261202140000;
+use DoctrineMigrations\Version20261215070000;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -43,6 +44,7 @@ final class DocumentRepositoryTest extends TestCase
         $manager = $this->connection->createSchemaManager();
         $schema = $manager->introspectSchema();
         $target = clone $schema;
+        (new Version20261215070000($this->connection, new NullLogger()))->down($target);
         (new Version20261202140000($this->connection, new NullLogger()))->down($target);
         (new Version20261202120000($this->connection, new NullLogger()))->down($target);
         foreach ($this->connection->getDatabasePlatform()->getAlterSchemaSQL($manager->createComparator()->compareSchemas($schema, $target)) as $sql) {
@@ -105,7 +107,12 @@ final class DocumentRepositoryTest extends TestCase
         $deletions = new Version20261202140000($this->connection, new NullLogger());
         $deletions->up($schema);
         self::assertTrue($schema->hasTable('symsvel_document_deletions'));
+        $generations = new Version20261215070000($this->connection, new NullLogger());
+        $generations->up($schema);
+        self::assertTrue($schema->hasTable('symsvel_image_generations'));
+        self::assertTrue($schema->hasTable('symsvel_image_generation_slots'));
         self::assertNotEmpty($schema->toSql($platform));
+        $generations->down($schema);
         $deletions->down($schema);
         self::assertFalse($schema->hasTable('symsvel_document_deletions'));
         self::assertTrue($schema->getTable('symsvel_documents')->hasIndex('uniq_symsvel_documents_storage'));

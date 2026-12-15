@@ -7,7 +7,9 @@
     },
     "tables": [
         "symsvel_documents",
-        "symsvel_document_deletions"
+        "symsvel_document_deletions",
+        "symsvel_image_generations",
+        "symsvel_image_generation_slots"
     ],
     "components": {
         "back": "back",
@@ -23,6 +25,8 @@
     "extensions": [],
     "manualTables": [
         "symsvel_documents",
-        "symsvel_document_deletions"
+        "symsvel_document_deletions",
+        "symsvel_image_generations",
+        "symsvel_image_generation_slots"
     ]
 }

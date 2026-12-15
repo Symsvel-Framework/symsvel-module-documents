@@ -119,3 +119,6 @@ EN: internal orchestration of both phases and PHP CLI check under minimal enviro
 
 FR : les tâches d'image résiduelles peuvent être inventoriées et inspectées par la primitive de maintenance interne. L'abandon est explicite et exige arrêt complet des écritures, volume correct et empreinte de l'inspection ; aucun nettoyage automatique ni promotion de résultat. L'intégration CLI/Tooling reste à livrer.
 EN: residual image jobs can be listed and inspected by the internal maintenance primitive. Explicit abandonment requires complete writer quiescence, correct volume and inspection fingerprint; no automatic cleanup or result promotion. CLI/Tooling integration remains to deliver.
+
+FR : les métadonnées natives de génération séparent galerie et couverture, conservent les réglages historiques et référencent l'original sans duplication. Les générations restent privées dans ce lot ; aucun changement des imports ou suppression automatique.
+EN: native generation metadata separates gallery and cover, retains historical settings and references the original without duplication. Generations remain private in this lot; no upload changes or automatic deletion.

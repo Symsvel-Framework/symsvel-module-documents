@@ -40,6 +40,15 @@ final class DocumentRepository
         $this->persist($document, 'pending');
     }
 
+    /** @internal Reserve a derivative within its enclosing generation transaction. */
+    public function reserveGenerationOutput(Document $document): void
+    {
+        if (!$this->connection->isAutoCommit() || !$this->connection->isTransactionActive()) {
+            throw new \RuntimeException('documents.lifecycle.active_transaction');
+        }
+        $this->persist($document, 'pending');
+    }
+
     public function markReady(string $id): void
     {
         $this->assertIndependentWrite();
