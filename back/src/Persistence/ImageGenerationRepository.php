@@ -36,7 +36,7 @@ final readonly class ImageGenerationRepository
             }
             $this->connection->insert(self::TABLE,[
                 'id'=>$generation->id,'original_id'=>$generation->original->id,
-                'original_sha256'=>$generation->original->sha256,'usage'=>$generation->usage->value,
+                'original_sha256'=>$generation->original->sha256,'image_usage'=>$generation->usage->value,
                 'policy'=>ImagePolicyCodec::encode($generation->policy),'policy_revision'=>$generation->policyRevision,
                 'width'=>$generation->width,'height'=>$generation->height,'confirmed'=>$generation->confirmed ? 1 : 0,
                 'created_at'=>$generation->createdAt,'state'=>'pending',
@@ -110,7 +110,7 @@ final readonly class ImageGenerationRepository
             if (ImagePolicyCodec::encode($policy) !== $row['policy']) {
                 throw self::corrupt();
             }
-            $usage = ImageUsage::from((string)$row['usage']);
+            $usage = ImageUsage::from((string)$row['image_usage']);
             $plan = ImageImportPlan::forImage($policy,$width,$height,$original->size,usage:$usage);
             $slots = [];
             $query = $this->connection->createQueryBuilder()->select('slot','document_id')->from(self::SLOTS)

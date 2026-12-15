@@ -15,7 +15,7 @@ final class Version20261215070000 extends AbstractMigration
         $table->addColumn('id','string',['length'=>32]);
         $table->addColumn('original_id','string',['length'=>32]);
         $table->addColumn('original_sha256','string',['length'=>64]);
-        $table->addColumn('usage','string',['length'=>16]);
+        $table->addColumn('image_usage','string',['length'=>16]);
         $table->addColumn('policy','text');
         $table->addColumn('policy_revision','string',['length'=>64]);
         $table->addColumn('width','integer');
@@ -24,7 +24,7 @@ final class Version20261215070000 extends AbstractMigration
         $table->addColumn('created_at','datetime_immutable');
         $table->addColumn('state','string',['length'=>16]);
         $table->setPrimaryKey(['id']);
-        $table->addIndex(['original_id','usage'],'idx_symsvel_image_generation_source');
+        $table->addIndex(['original_id','image_usage'],'idx_symsvel_image_generation_source');
         $table->addIndex(['state','id'],'idx_symsvel_image_generation_state');
         $table->addForeignKeyConstraint('symsvel_documents',['original_id'],['id'],['onDelete'=>'RESTRICT'],'fk_symsvel_image_generation_source');
 

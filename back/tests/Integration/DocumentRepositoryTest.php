@@ -111,6 +111,15 @@ final class DocumentRepositoryTest extends TestCase
         $generations->up($schema);
         self::assertTrue($schema->hasTable('symsvel_image_generations'));
         self::assertTrue($schema->hasTable('symsvel_image_generation_slots'));
+        self::assertTrue($schema->getTable('symsvel_image_generations')->hasColumn('image_usage'));
+        foreach (['symsvel_image_generations','symsvel_image_generation_slots'] as $name) {
+            foreach ($schema->getTable($name)->getColumns() as $column) {
+                self::assertFalse(
+                    $platform->getReservedKeywordsList()->isKeyword($column->getName()),
+                    $platform::class.': '.$name.'.'.$column->getName(),
+                );
+            }
+        }
         self::assertNotEmpty($schema->toSql($platform));
         $generations->down($schema);
         $deletions->down($schema);
