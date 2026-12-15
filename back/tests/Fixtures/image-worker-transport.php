@@ -15,7 +15,24 @@ require dirname(__DIR__, 3).'/vendor/autoload.php';
 
 try {
     (new ImageProcessingLock($root))->run(static function () use ($id, $mode, $root): void {
-        if ($mode === 'timeout') {
+        if ($mode === 'environment') {
+            // Inspect the actual process, not merely the Process options.
+            // PHP may populate server metadata itself; the OS environment
+            // must only contain the two explicit, non-secret values.
+            $env = getenv();
+            ksort($env);
+            if ($env !== ['LC_ALL'=>'C','TZ'=>'UTC']
+                || getcwd() !== __DIR__
+                || ini_get('auto_prepend_file') !== ''
+                || ini_get('auto_append_file') !== '') {
+                exit(96);
+            }
+            foreach (['SYMSVEL_QA_OS_SECRET','SYMSVEL_QA_ENV_SECRET','SYMSVEL_QA_SERVER_SECRET','SYMSVEL_QA_LOCAL_SECRET'] as $name) {
+                if (getenv($name) !== false || isset($_ENV[$name]) || isset($_SERVER[$name])) {
+                    exit(97);
+                }
+            }
+        } elseif ($mode === 'timeout') {
             sleep(10);
         } elseif ($mode === 'flood') {
             while (true) {

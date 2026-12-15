@@ -107,3 +107,6 @@ EN: experimental worker functional refusals reuse native FR/EN messages (dimensi
 
 FR : qualification expérimentale en deux phases : préflight des formats et avertissements, puis génération après vérification de la cohérence source/configuration/usage. Une modification impose de revérifier l'image. Aucun changement des imports existants.
 EN: experimental two-phase qualification: format and warning preflight, then generation after checking source/configuration/usage consistency. A change requires checking the image again. Existing uploads unchanged.
+
+FR : le worker expérimental est lancé avec un environnement minimal, sans hériter des variables du Back. Le PHP CLI doit disposer de ses extensions via sa configuration système ; aucun rétablissement automatique de variables sensibles. Aucune activation des imports.
+EN: experimental worker starts with a minimal environment, without inheriting Back variables. PHP CLI must provide extensions through its system configuration; no automatic restoration of sensitive variables. Imports not enabled.

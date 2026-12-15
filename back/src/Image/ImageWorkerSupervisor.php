@@ -41,7 +41,14 @@ final readonly class ImageWorkerSupervisor
             }
         }
         $id = bin2hex(random_bytes(16));
-        $process = new Process([$this->phpCli, $this->entryPoint, $id, ...$arguments]);
+        // Explicit false entries suppress Symfony Process's default
+        // environment merge. Absolute executable/script paths do not need
+        // the parent's PATH, HOME, PHP_INI_SCAN_DIR or application secrets.
+        $process = new Process(
+            [$this->phpCli, '-d', 'auto_prepend_file=', '-d', 'auto_append_file=', $this->entryPoint, $id, ...$arguments],
+            dirname($this->entryPoint),
+            self::workerEnvironment(),
+        );
         $process->setTimeout($this->timeoutSeconds);
         // Stream output into a tiny bounded buffer rather than Symfony's
         // normal output storage. Never forward worker diagnostics to users.
@@ -85,6 +92,32 @@ final readonly class ImageWorkerSupervisor
         if ($stderr || $exit !== 0 || $stdout !== self::reply($id, 'ok')) {
             throw new \RuntimeException('documents.upload.image_worker_failed');
         }
+    }
+
+    /**
+     * @return array<string,string|false>
+     * No application or request environment inheritance. Do not mutate the
+     * parent process or rely on a list of known secret names. This is not
+     * filesystem/identity isolation; the trusted PHP installation still
+     * controls extension loading and the worker can read accessible files.
+     */
+    private static function workerEnvironment(): array
+    {
+        $environment = [];
+        foreach ([getenv(), getenv(null, true), $_ENV, $_SERVER] as $source) {
+            if (!is_array($source)) {
+                throw new \RuntimeException('documents.upload.image_worker_failed');
+            }
+            foreach (array_keys($source) as $key) {
+                if (is_string($key)) {
+                    $environment[$key] = false;
+                }
+            }
+        }
+        $environment['LC_ALL'] = 'C';
+        $environment['TZ'] = 'UTC';
+
+        return $environment;
     }
 
     /** Canonical functional refusal, with no free-form diagnostic text. */

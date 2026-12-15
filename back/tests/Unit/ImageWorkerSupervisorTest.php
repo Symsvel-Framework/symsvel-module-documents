@@ -53,6 +53,37 @@ final class ImageWorkerSupervisorTest extends TestCase
         self::assertFileExists($this->root.'/system/documents-image-processing.lock');
     }
 
+    public function testWorkerStartsWithMinimalEnvironmentAndParentRemainsUnchanged(): void
+    {
+        $keys = ['SYMSVEL_QA_OS_SECRET','SYMSVEL_QA_ENV_SECRET','SYMSVEL_QA_SERVER_SECRET','SYMSVEL_QA_LOCAL_SECRET'];
+        $originalEnv = $_ENV;
+        $originalServer = $_SERVER;
+        $originalValues = [];
+        foreach ($keys as $key) {
+            $originalValues[$key] = getenv($key, true);
+        }
+        try {
+            putenv($keys[0].'=synthetic-os-secret');
+            $_SERVER[$keys[0]] = 'synthetic-os-secret';
+            $_ENV[$keys[1]] = 'synthetic-env-secret';
+            $_SERVER[$keys[2]] = 'synthetic-server-secret';
+            putenv($keys[3].'=synthetic-local-secret');
+            $this->supervisor()->run([$this->root, 'environment']);
+            self::assertSame('synthetic-os-secret',getenv($keys[0],true));
+            self::assertSame('synthetic-env-secret',$_ENV[$keys[1]]);
+            self::assertSame('synthetic-server-secret',$_SERVER[$keys[2]]);
+            self::assertSame('synthetic-local-secret',getenv($keys[3],true));
+        } finally {
+            $_ENV = $originalEnv;
+            $_SERVER = $originalServer;
+            foreach ($originalValues as $key=>$value) {
+                putenv($value === false ? $key : $key.'='.$value);
+            }
+        }
+        $this->supervisor()->run([$this->root, 'normal']);
+        self::assertFileExists($this->root.'/system/documents-image-processing.lock');
+    }
+
     public function testCanonicalRejectionPreservesOnlyTheTypedReason(): void
     {
         try {
