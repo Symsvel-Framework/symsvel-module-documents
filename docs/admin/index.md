@@ -143,3 +143,6 @@ EN: each business attempt can retain its exact generation ID in advance to suppo
 
 FR : la préparation interne du retrait groupé conserve les octets tant que la transaction métier n'est pas validée. La suppression depuis le BO et sa reprise coordonnée restent à raccorder ; aucune nouvelle fonctionnalité visible.
 EN: internal grouped withdrawal staging preserves bytes until the business transaction commits. BO deletion and coordinated recovery still need integration; no new visible feature.
+
+FR : une suppression groupée pourra acquitter chaque intention native atomiquement avec l'avancement métier, après effacement physique réussi. Un fichier manquant reste à réconcilier en maintenance ; aucun effacement automatique sur absence de métadonnées. Le raccordement Contents reste à livrer.
+EN: grouped deletion can acknowledge each native intent atomically with business progress after successful physical removal. Missing files require maintenance reconciliation; no automatic deletion based on absent metadata. Contents wiring remains to deliver.

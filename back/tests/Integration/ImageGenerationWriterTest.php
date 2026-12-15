@@ -7,6 +7,10 @@ namespace SymSvel\Module\Documents\Tests\Integration;
 use Doctrine\DBAL\Connection;
 use PHPUnit\Framework\TestCase;
 use SymSvel\Module\Documents\Document;
+use SymSvel\Module\Documents\DocumentService;
+use SymSvel\Module\Documents\DocumentDeletionException;
+use SymSvel\Module\Documents\Recovery\DeletionIntent;
+use SymSvel\Module\Documents\Storage\StorageUrlResolver;
 use SymSvel\Module\Documents\DocumentVisibility;
 use SymSvel\Module\Documents\Image\ImageGeneration;
 use SymSvel\Module\Documents\Image\ImageGenerationCreationException;
@@ -406,6 +410,92 @@ final class ImageGenerationWriterTest extends TestCase
                 $native->resumeDeletion($id);
             }
             self::assertSame([],$native->deletionIds());
+        } finally {
+            foreach ($outputs as $output) { $output->close(); }
+        }
+    }
+
+    public function testPreparedDeletionRequiresExactIntentAndAtomicAcknowledgement(): void
+    {
+        $outputs = $this->outputs();
+        try {
+            $gallery = $this->generation($outputs);
+            $this->writer()->store($gallery,$outputs);
+            $service = new DocumentService($this->documents,$this->storage,new StorageUrlResolver('',backendOrigin:'https://example.test'));
+            $recovery = new DocumentRecovery($this->documents,$this->storage);
+            $ids = $this->connection->transactional(fn ()=>$this->generations->requestOriginalDeletionInTransaction($this->original,[$gallery->id]));
+            $intent = $this->documents->findDeletion($ids[0]);
+            self::assertInstanceOf(DeletionIntent::class,$intent);
+            $wrongKey = $this->original->storageKey;
+            $wrong = new DeletionIntent($intent->id,$wrongKey,DocumentVisibility::PRIVATE,hash('sha256','private'."\0".$wrongKey));
+            try {
+                $service->deletePreparedBytes($wrong);
+                self::fail('Mismatched intent must not touch the disk.');
+            } catch (DocumentDeletionException $error) {
+                self::assertSame($intent->id,$error->documentId);
+                self::assertSame('documents.lifecycle.recovery_conflict',$error->getPrevious()->getMessage());
+            }
+            foreach ($ids as $id) {
+                self::assertSame(RecoveryStatus::PRESENT,$recovery->inspectDeletion($id));
+            }
+
+            // Even corrupted/reused live metadata must block a prepared delete.
+            $output = $gallery->outputs['thumbnail'];
+            $this->documents->insert($output);
+            try {
+                $service->deletePreparedBytes($intent);
+                self::fail('Live target must block prepared deletion.');
+            } catch (DocumentDeletionException $error) {
+                self::assertSame('documents.lifecycle.recovery_conflict',$error->getPrevious()->getMessage());
+            }
+            $this->connection->delete('symsvel_documents',['id'=>$output->id]);
+            $this->connection->beginTransaction();
+            try {
+                try {
+                    $service->deletePreparedBytes($intent);
+                    self::fail('Filesystem mutation inside transaction must be refused.');
+                } catch (\RuntimeException $error) {
+                    self::assertSame('documents.lifecycle.active_transaction',$error->getMessage());
+                }
+            } finally {
+                $this->connection->rollBack();
+            }
+            self::assertSame(RecoveryStatus::PRESENT,$recovery->inspectDeletion($intent->id));
+            $service->deletePreparedBytes($intent);
+            self::assertEquals($intent,$this->documents->findDeletion($intent->id));
+            self::assertSame(RecoveryStatus::NOT_VISIBLE,$recovery->inspectDeletion($intent->id));
+            try {
+                $service->deletePreparedBytes($intent);
+                self::fail('Missing bytes must not be acknowledged online.');
+            } catch (DocumentDeletionException $error) {
+                self::assertSame('documents.lifecycle.deletion_incomplete',$error->getPrevious()->getMessage());
+            }
+            try {
+                $this->documents->completeDeletionIntentInTransaction($intent);
+                self::fail('Acknowledgement requires enclosing transaction.');
+            } catch (\RuntimeException $error) {
+                self::assertSame('documents.lifecycle.active_transaction',$error->getMessage());
+            }
+
+            $this->connection->beginTransaction();
+            try {
+                $this->documents->completeDeletionIntentInTransaction($intent);
+                self::assertNull($this->documents->findDeletion($intent->id));
+            } finally {
+                $this->connection->rollBack();
+            }
+            // Simulated interruption after unlink, before business commit.
+            self::assertEquals($intent,$this->documents->findDeletion($intent->id));
+            self::assertSame(RecoveryStatus::NOT_VISIBLE,$recovery->inspectDeletion($intent->id));
+            $this->connection->transactional(fn ()=>$this->documents->completeDeletionIntentInTransaction($intent));
+            self::assertNull($this->documents->findDeletion($intent->id));
+
+            foreach (array_slice($ids,1) as $id) {
+                $current = $this->documents->findDeletion($id);
+                $service->deletePreparedBytes($current);
+                $this->connection->transactional(fn ()=>$this->documents->completeDeletionIntentInTransaction($current));
+            }
+            self::assertSame([],$recovery->deletionIds());
         } finally {
             foreach ($outputs as $output) { $output->close(); }
         }

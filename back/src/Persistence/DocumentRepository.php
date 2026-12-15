@@ -376,6 +376,30 @@ final class DocumentRepository
     public function completeDeletionIntent(DeletionIntent $intent): void
     {
         $this->assertIndependentWrite();
+        $this->removeDeletionIntent($intent);
+    }
+
+    /**
+     * @internal Acknowledge a private intent atomically with consumer progress.
+     * Caller MUST have observed successful deletion by deletePreparedBytes,
+     * or independently confirmed absence under the maintenance contract.
+     * No filesystem I/O, no inference from absence of database metadata.
+     * Consumer owns the enclosing transaction and must propagate failures.
+     */
+    public function completeDeletionIntentInTransaction(DeletionIntent $intent): void
+    {
+        if (!$this->connection->isAutoCommit() || !$this->connection->isTransactionActive()) {
+            throw new \RuntimeException('documents.lifecycle.active_transaction');
+        }
+        if ($intent->visibility !== DocumentVisibility::PRIVATE || $this->findDeletion($intent->id) != $intent) {
+            throw new \RuntimeException('documents.lifecycle.recovery_conflict');
+        }
+        $this->assertNoLiveDeletionTarget($intent);
+        $this->removeDeletionIntent($intent);
+    }
+
+    private function removeDeletionIntent(DeletionIntent $intent): void
+    {
         if (1 !== $this->connection->delete(self::DELETIONS, [
             'id' => $intent->id,
             'storage_identity' => $intent->storageIdentity,
