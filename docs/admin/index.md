@@ -134,3 +134,6 @@ EN: retiring a completed private generation is an explicit maintenance decision.
 
 FR : chaque génération conserve la version de son plan avec ses réglages historiques. Une version non reconnue est refusée ; aucun recalcul automatique avec un autre contrat. Aucun changement des formats actuels.
 EN: each generation retains its plan version with historical settings. Unrecognized versions are rejected; no automatic recalculation under another contract. Current formats unchanged.
+
+FR : lorsqu'une image est trop petite pour certaines déclinaisons, le service interne retourne un avertissement sans créer de dérivé. Les images sans avertissement suivent directement le traitement. Le raccordement au BO, le consentement et l'annulation restent à livrer côté module consommateur ; les limites de sécurité ne peuvent pas être contournées.
+EN: when an image is too small for some variants, the internal service returns a warning without creating derivatives. Images without warnings proceed directly. BO wiring, consent and cancellation remain to be delivered by the consuming module; safety limits cannot be bypassed.

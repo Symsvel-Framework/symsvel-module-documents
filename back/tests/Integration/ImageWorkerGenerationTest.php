@@ -16,6 +16,8 @@ use SymSvel\Module\Documents\Image\ImageWorkerSupervisor;
 use SymSvel\Module\Documents\Image\ImageWorkerWorkspace;
 use SymSvel\Module\Documents\Image\ImageWorkerClient;
 use SymSvel\Module\Documents\Image\ImageGenerationService;
+use SymSvel\Module\Documents\Image\ImageGeneration;
+use SymSvel\Module\Documents\Image\ImageImportConfirmation;
 use SymSvel\Module\Documents\Image\ImageGenerationWriter;
 use SymSvel\Module\Documents\Image\ImageWorkerRequest;
 use SymSvel\Module\Documents\Image\LinuxImageWorkerLimits;
@@ -313,6 +315,73 @@ final class ImageWorkerGenerationTest extends TestCase
             self::assertSame(5,(int)$connection->fetchOne('SELECT COUNT(*) FROM symsvel_documents'));
             self::assertSame([],glob($this->root.'/public/*'));
             self::assertSame([],$generations->pendingIds());
+            self::assertSame([],glob($this->root.'/system/documents-image-work-*'));
+        } finally {
+            DatabaseFixture::close($connection);
+        }
+    }
+
+    public function testServerRetainedConfirmationAndUninterruptedImport(): void
+    {
+        $connection = DatabaseFixture::connect();
+        try {
+            DatabaseFixture::migrate($connection);
+            $documents = new \SymSvel\Module\Documents\Persistence\DocumentRepository($connection);
+            $generations = new \SymSvel\Module\Documents\Persistence\ImageGenerationRepository($connection);
+            $storage = new \SymSvel\Module\Documents\Storage\LocalStorageOperator($this->root);
+            $documentService = new \SymSvel\Module\Documents\DocumentService(
+                $documents,$storage,new \SymSvel\Module\Documents\Storage\StorageUrlResolver('',backendOrigin:'https://example.test'),
+            );
+            $source = $this->source();
+            try {
+                $uploadPolicy = new UploadPolicy(1048576,['image/png'=>'png']);
+                $original = $documentService->store($source->stream(),'fixture.png',\SymSvel\Module\Documents\DocumentVisibility::PRIVATE,$uploadPolicy);
+                $other = $documentService->store($source->stream(),'fixture.png',\SymSvel\Module\Documents\DocumentVisibility::PRIVATE,$uploadPolicy);
+            } finally {
+                $source->close();
+            }
+            $client = new ImageWorkerClient(
+                $this->root,new ImageDecodeBudget(4_000_000,128*1024*1024),
+                new LinuxImageWorkerLimits(768*1024*1024,15,25,16*1024*1024),1048576,30,PHP_BINARY,
+            );
+            $service = new ImageGenerationService($documents,$storage,$client,new ImageGenerationWriter($documents,$generations,$storage));
+            $policy = new ImagePolicy();
+            $warning = $service->begin($original->id,$policy,self::REVISION,ImageUsage::Gallery);
+            self::assertInstanceOf(ImageImportConfirmation::class,$warning);
+            self::assertSame(['modal'],$warning->insufficient);
+            $receipt = ImageImportConfirmation::decode($warning->encode());
+            self::assertEquals($warning,$receipt);
+            self::assertSame(2,(int)$connection->fetchOne('SELECT COUNT(*) FROM symsvel_documents'));
+            self::assertSame(0,(int)$connection->fetchOne('SELECT COUNT(*) FROM symsvel_image_generations'));
+            foreach ([
+                [$original->id,self::REVISION,ImageUsage::Gallery,false,'documents.upload.image_confirmation_required'],
+                [$original->id,str_repeat('b',64),ImageUsage::Gallery,true,'documents.upload.image_preflight_changed'],
+                [$other->id,self::REVISION,ImageUsage::Gallery,true,'documents.upload.image_preflight_changed'],
+                [$original->id,self::REVISION,ImageUsage::Cover,true,'documents.upload.image_preflight_changed'],
+            ] as [$id,$revision,$usage,$confirmed,$key]) {
+                try {
+                    $service->confirm($id,$policy,$revision,$usage,$receipt,$confirmed);
+                    self::fail('Expected confirmation refusal.');
+                } catch (\DomainException $error) {
+                    self::assertSame($key,$error->getMessage());
+                }
+            }
+            self::assertSame(0,(int)$connection->fetchOne('SELECT COUNT(*) FROM symsvel_image_generations'));
+            self::assertSame([],glob($this->root.'/system/documents-image-work-*'));
+            $gallery = $service->confirm($original->id,$policy,self::REVISION,ImageUsage::Gallery,$receipt,true);
+            self::assertTrue($gallery->confirmed);
+            self::assertSame(['thumbnail','list','cover'],array_keys($gallery->outputs));
+            self::assertEquals($original,$gallery->document('modal'));
+            self::assertEquals($gallery,$generations->find($gallery->id));
+
+            $cover = $service->begin($original->id,$policy,self::REVISION,ImageUsage::Cover);
+            self::assertInstanceOf(ImageGeneration::class,$cover);
+            self::assertFalse($cover->confirmed);
+            self::assertSame(['cover'],array_keys($cover->outputs));
+            self::assertEquals($cover,$generations->find($cover->id));
+            self::assertSame(6,(int)$connection->fetchOne('SELECT COUNT(*) FROM symsvel_documents'));
+            self::assertSame(2,(int)$connection->fetchOne('SELECT COUNT(*) FROM symsvel_image_generations'));
+            self::assertSame([],glob($this->root.'/public/*'));
             self::assertSame([],glob($this->root.'/system/documents-image-work-*'));
         } finally {
             DatabaseFixture::close($connection);

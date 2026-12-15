@@ -92,6 +92,23 @@ final readonly class ImageWorkerClient
     }
 
     /**
+     * Reconstruct a previously retained server-side receipt without launching
+     * another preflight process. Generation still independently validates
+     * the real bytes, orientation, dimensions and fingerprint in the worker.
+     */
+    public function restoreConfirmation(
+        PreparedUpload $source, ImagePolicy $policy, string $revision, ImageUsage $usage,
+        ImageImportConfirmation $receipt, ?int $businessMaxBytes = null,
+    ): ImagePreflight {
+        $current = ImagePreflight::forDimensions(
+            $source,$policy,$revision,$this->budget,$this->maxOutputBytes,$usage,
+            $receipt->width,$receipt->height,$businessMaxBytes,
+        );
+        $receipt->assertReport($current);
+        return $current;
+    }
+
+    /**
      * Caller MUST provide a server-retained preflight and current trusted
      * policy/authorization. A boolean alone is never permission to upload.
      *

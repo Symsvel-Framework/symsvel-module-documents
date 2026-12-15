@@ -28,6 +28,55 @@ final readonly class ImageGenerationService
         private UploadPreparer $preparer = new UploadPreparer(),
     ) {}
 
+    /**
+     * Start a generation for an existing, business-authorized private
+     * original. No warning: finish synchronously using the same snapshot.
+     * Warning: return compact evidence, with no derivative reservation/write.
+     * The consumer owns persistence of the confirmation and the original's
+     * business lifecycle. Never expose the receipt itself to the browser.
+     */
+    public function begin(
+        string $originalId, ImagePolicy $policy, string $revision, ImageUsage $usage,
+        ?int $businessMaxBytes = null,
+    ): ImageGeneration|ImageImportConfirmation {
+        $this->documents->assertIndependentWrite();
+        $original = $this->original($originalId);
+        $source = $this->prepareOriginal($original,$policy,$businessMaxBytes);
+        try {
+            $report = $this->worker->preflight($source,$policy,$revision,$usage,$businessMaxBytes);
+            if ($report->plan->requiresConfirmation()) {
+                return ImageImportConfirmation::fromPreflight($originalId,$report);
+            }
+            return $this->generatePrepared($original,$source,$policy,$revision,$usage,$report,false,$businessMaxBytes);
+        } finally {
+            $source->close();
+        }
+    }
+
+    /**
+     * Explicit continuation. The consumer must atomically claim the
+     * server-retained receipt for the authenticated actor and exact business
+     * target before this call, recheck permissions and handle replay/failure.
+     */
+    public function confirm(
+        string $originalId, ImagePolicy $policy, string $revision, ImageUsage $usage,
+        ImageImportConfirmation $receipt, bool $confirmed, ?int $businessMaxBytes = null,
+    ): ImageGeneration {
+        if (!$confirmed) {
+            throw new \DomainException('documents.upload.image_confirmation_required');
+        }
+        $receipt->assertTarget($originalId,$usage);
+        $this->documents->assertIndependentWrite();
+        $original = $this->original($originalId);
+        $source = $this->prepareOriginal($original,$policy,$businessMaxBytes);
+        try {
+            $report = $this->worker->restoreConfirmation($source,$policy,$revision,$usage,$receipt,$businessMaxBytes);
+            return $this->generatePrepared($original,$source,$policy,$revision,$usage,$report,true,$businessMaxBytes);
+        } finally {
+            $source->close();
+        }
+    }
+
     public function preflight(
         string $originalId, ImagePolicy $policy, string $revision, ImageUsage $usage,
         ?int $businessMaxBytes = null,
@@ -48,6 +97,17 @@ final readonly class ImageGenerationService
         $this->documents->assertIndependentWrite();
         $original = $this->original($originalId);
         $source = $this->prepareOriginal($original,$policy,$businessMaxBytes);
+        try {
+            return $this->generatePrepared($original,$source,$policy,$revision,$usage,$expected,$confirmed,$businessMaxBytes);
+        } finally {
+            $source->close();
+        }
+    }
+
+    private function generatePrepared(
+        Document $original, PreparedUpload $source, ImagePolicy $policy, string $revision, ImageUsage $usage,
+        ImagePreflight $expected, bool $confirmed, ?int $businessMaxBytes,
+    ): ImageGeneration {
         $outputs = [];
         try {
             $outputs = $this->worker->generate($source,$policy,$revision,$usage,$expected,$confirmed,$businessMaxBytes);
@@ -60,7 +120,6 @@ final readonly class ImageGenerationService
             foreach ($outputs as $output) {
                 $output->close();
             }
-            $source->close();
         }
     }
 
