@@ -140,3 +140,6 @@ EN: when an image is too small for some variants, the internal service returns a
 
 FR : chaque tentative métier pourra conserver à l'avance l'identifiant exact de génération, pour faciliter la reprise d'un traitement interrompu. Ne pas relancer une tentative à l'aveugle. Aucun changement visible de l'import dans ce lot.
 EN: each business attempt can retain its exact generation ID in advance to support interrupted processing recovery. Never blindly retry an attempt. No visible upload change in this lot.
+
+FR : la préparation interne du retrait groupé conserve les octets tant que la transaction métier n'est pas validée. La suppression depuis le BO et sa reprise coordonnée restent à raccorder ; aucune nouvelle fonctionnalité visible.
+EN: internal grouped withdrawal staging preserves bytes until the business transaction commits. BO deletion and coordinated recovery still need integration; no new visible feature.

@@ -6,6 +6,8 @@ namespace SymSvel\Module\Documents\Persistence;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Types\Types;
+use SymSvel\Module\Documents\Document;
+use SymSvel\Module\Documents\DocumentVisibility;
 use SymSvel\Module\Documents\Image\ImageGeneration;
 use SymSvel\Module\Documents\Image\ImagePolicyCodec;
 use SymSvel\Module\Documents\Image\ImageImportPlan;
@@ -120,26 +122,75 @@ final readonly class ImageGenerationRepository
     private function withdraw(ImageGeneration $generation, string $state): array
     {
         $this->documents->assertIndependentWrite();
-        return $this->connection->transactional(function () use ($generation,$state): array {
-            $current = $state === 'ready' ? $this->find($generation->id) : $this->findPending($generation->id);
-            if ($current != $generation) {
+        return $this->connection->transactional(fn (): array => $this->withdrawInTransaction($generation,$state));
+    }
+
+    /**
+     * @internal Atomic metadata staging for explicit deletion of an unused
+     * private original AND its exact ready generations. The consumer owns
+     * the enclosing transaction, authorization, locks, reference checks and
+     * durable correlation of the returned IDs. It must detach its business
+     * links first and propagate any exception to roll back the entire unit.
+     * Never use for public projections or run physical deletion here.
+     *
+     * @param list<string> $generationIds Complete, explicitly authorized set.
+     * @return list<string> Deletion intent IDs, original last.
+     */
+    public function requestOriginalDeletionInTransaction(Document $original,array $generationIds): array
+    {
+        if (!$this->connection->isAutoCommit() || !$this->connection->isTransactionActive()) {
+            throw new \RuntimeException('documents.lifecycle.active_transaction');
+        }
+        if ($original->visibility !== DocumentVisibility::PRIVATE || !array_is_list($generationIds)
+            || count($generationIds) > 1000 || $this->documents->find($original->id) != $original) {
+            throw self::conflict();
+        }
+        $generations = [];
+        foreach ($generationIds as $id) {
+            if (!is_string($id) || !self::validId($id) || isset($generations[$id])) {
                 throw self::conflict();
             }
-            $ids = [];
-            foreach ($generation->outputs as $slot=>$output) {
-                if ($this->connection->delete(self::SLOTS,[
-                    'generation_id'=>$generation->id,'slot'=>$slot,'document_id'=>$output->id,
-                ]) !== 1) {
-                    throw self::conflict();
-                }
-                $this->documents->requestGenerationOutputDeletion($output,$state);
-                $ids[] = $output->id;
-            }
-            if ($this->connection->delete(self::TABLE,['id'=>$generation->id,'state'=>$state]) !== 1) {
+            $generation = $this->find($id);
+            if ($generation === null || $generation->original != $original) {
                 throw self::conflict();
             }
-            return $ids;
-        });
+            $generations[$id] = $generation;
+        }
+        // Every source relation must disappear before deletion of the
+        // original. An omitted or pending generation, a concurrent new
+        // generation or another protected reference blocks the final FK.
+        $ids = [];
+        foreach ($generations as $generation) {
+            foreach ($this->withdrawInTransaction($generation,'ready') as $id) {
+                $ids[] = $id;
+            }
+        }
+        $this->documents->requestOriginalDeletionInTransaction($original);
+        $ids[] = $original->id;
+        return $ids;
+    }
+
+    /** @return list<string> */
+    private function withdrawInTransaction(ImageGeneration $generation,string $state): array
+    {
+        $current = $state === 'ready' ? $this->find($generation->id) : $this->findPending($generation->id);
+        if ($current != $generation) {
+            throw self::conflict();
+        }
+        $ids = [];
+        foreach ($generation->outputs as $slot=>$output) {
+            if ($this->connection->delete(self::SLOTS,[
+                'generation_id'=>$generation->id,'slot'=>$slot,'document_id'=>$output->id,
+            ]) !== 1) {
+                throw self::conflict();
+            }
+            $this->documents->requestGenerationOutputDeletion($output,$state);
+            $ids[] = $output->id;
+        }
+        if ($this->connection->delete(self::TABLE,['id'=>$generation->id,'state'=>$state]) !== 1) {
+            throw self::conflict();
+        }
+        return $ids;
     }
 
     /**

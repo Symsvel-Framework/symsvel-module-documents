@@ -332,6 +332,85 @@ final class ImageGenerationWriterTest extends TestCase
         self::assertSame(1,(int)$this->connection->fetchOne('SELECT COUNT(*) FROM symsvel_documents'));
     }
 
+    public function testCoordinatedOriginalDeletionStagesAllIntentsOrRollsBack(): void
+    {
+        $outputs = $this->outputs();
+        try {
+            $gallery = $this->generation($outputs);
+            $this->writer()->store($gallery,$outputs);
+            $fallback = ImageGeneration::prepare($this->original,new ImagePolicy(coverMaxWidth:3840),str_repeat('b',64),ImageUsage::Cover,3840,960,false,[]);
+            $this->writer()->store($fallback,[]);
+            $native = new DocumentRecovery($this->documents,$this->storage);
+            $all = [$gallery->id,$fallback->id];
+            $expected = array_values(array_map(fn (Document $document)=>$document->id,$gallery->outputs));
+            $expected[] = $this->original->id;
+            try {
+                $this->generations->requestOriginalDeletionInTransaction($this->original,$all);
+                self::fail('An enclosing transaction is required.');
+            } catch (\RuntimeException $error) {
+                self::assertSame('documents.lifecycle.active_transaction',$error->getMessage());
+            }
+
+            // Omitting even a no-copy generation must roll back earlier
+            // withdrawals when the original's restrictive FK is checked.
+            try {
+                $this->connection->transactional(fn ()=>$this->generations->requestOriginalDeletionInTransaction($this->original,[$gallery->id]));
+                self::fail('Unlisted generation must protect its original.');
+            } catch (ForeignKeyConstraintViolationException) {
+                self::assertEquals($gallery,$this->generations->find($gallery->id));
+                self::assertEquals($fallback,$this->generations->find($fallback->id));
+                self::assertSame([],$native->deletionIds());
+            }
+
+            $this->connection->executeStatement('CREATE TABLE example_relation (document_id VARCHAR(32) NOT NULL, CONSTRAINT fk_example_document FOREIGN KEY (document_id) REFERENCES symsvel_documents(id) ON DELETE RESTRICT)');
+            $this->connection->insert('example_relation',['document_id'=>$this->original->id]);
+            try {
+                $this->connection->transactional(fn ()=>$this->generations->requestOriginalDeletionInTransaction($this->original,$all));
+                self::fail('External original reference must roll back all intents.');
+            } catch (ForeignKeyConstraintViolationException) {
+                self::assertEquals($gallery,$this->generations->find($gallery->id));
+                self::assertEquals($fallback,$this->generations->find($fallback->id));
+                self::assertSame([],$native->deletionIds());
+                foreach ($expected as $id) {
+                    self::assertSame(RecoveryStatus::VERIFIED,$native->inspectReady($id));
+                }
+            }
+
+            // Detach the business relation in the same outer transaction.
+            // A rollback after native staging must restore it and all bytes.
+            $this->connection->beginTransaction();
+            try {
+                $this->connection->delete('example_relation',['document_id'=>$this->original->id]);
+                self::assertSame($expected,$this->generations->requestOriginalDeletionInTransaction($this->original,$all));
+                foreach ($expected as $id) {
+                    self::assertSame(RecoveryStatus::PRESENT,$native->inspectDeletion($id));
+                }
+            } finally {
+                $this->connection->rollBack();
+            }
+            self::assertSame($this->original->id,$this->connection->fetchOne('SELECT document_id FROM example_relation'));
+            self::assertEquals($gallery,$this->generations->find($gallery->id));
+            self::assertSame([],$native->deletionIds());
+
+            $ids = $this->connection->transactional(function () use ($all): array {
+                $this->connection->delete('example_relation',['document_id'=>$this->original->id]);
+                return $this->generations->requestOriginalDeletionInTransaction($this->original,$all);
+            });
+            self::assertSame($expected,$ids);
+            self::assertNull($this->generations->find($gallery->id));
+            self::assertNull($this->generations->find($fallback->id));
+            foreach ($ids as $id) {
+                self::assertNull($this->documents->find($id));
+                self::assertSame(RecoveryStatus::PRESENT,$native->inspectDeletion($id));
+                // Separate explicit maintenance operation after DB commit.
+                $native->resumeDeletion($id);
+            }
+            self::assertSame([],$native->deletionIds());
+        } finally {
+            foreach ($outputs as $output) { $output->close(); }
+        }
+    }
+
     private function writeSlot(ImageGeneration $generation,array $outputs,string $slot): void
     {
         $this->storage->write(StorageSpace::PRIVATE,$generation->outputs[$slot]->storageKey,$outputs[$slot]->stream());

@@ -176,14 +176,29 @@ final class DocumentRepository
         });
     }
 
-    /** @internal Maintenance, inside withdrawal of the owning generation. */
+    /** @internal Inside withdrawal of the owning generation. */
     public function requestGenerationOutputDeletion(Document $document, string $state): void
+    {
+        $this->requestDeletionForState($document,$state);
+    }
+
+    /**
+     * @internal Stage the original's deletion in the consumer's transaction.
+     * All business and generation links must have been detached first.
+     * Never delete physical bytes before the enclosing transaction commits.
+     */
+    public function requestOriginalDeletionInTransaction(Document $document): void
+    {
+        $this->requestDeletionForState($document,'ready');
+    }
+
+    private function requestDeletionForState(Document $document,string $state): void
     {
         if (!$this->connection->isAutoCommit() || !$this->connection->isTransactionActive()) {
             throw new \RuntimeException('documents.lifecycle.active_transaction');
         }
-        // The generation repository must have detached this exact slot in
-        // the same transaction. Other foreign-key restrictions remain active.
+        // The consumer or generation repository must have detached its
+        // exact links in this transaction. Other FK restrictions remain active.
         if (!in_array($state,['pending','ready'],true)
             || $this->findByState($document->id,$state) != $document) {
             throw new \RuntimeException('documents.lifecycle.recovery_conflict');
