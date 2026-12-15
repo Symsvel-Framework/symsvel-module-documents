@@ -258,7 +258,7 @@ final class ImageWorkerGenerationTest extends TestCase
             $generations = new \SymSvel\Module\Documents\Persistence\ImageGenerationRepository($connection);
             $storage = new \SymSvel\Module\Documents\Storage\LocalStorageOperator($this->root);
             $documentService = new \SymSvel\Module\Documents\DocumentService(
-                $documents,$storage,new \SymSvel\Module\Documents\Storage\StorageUrlResolver('', 'https://example.test'),
+                $documents,$storage,new \SymSvel\Module\Documents\Storage\StorageUrlResolver('', backendOrigin: 'https://example.test'),
             );
             $source = $this->source();
             try {
@@ -273,8 +273,22 @@ final class ImageWorkerGenerationTest extends TestCase
             $service = new ImageGenerationService($documents,$storage,$client,new ImageGenerationWriter($documents,$generations,$storage));
             $policy = new ImagePolicy();
             foreach ([ImageUsage::Gallery,ImageUsage::Cover] as $usage) {
+                $started = hrtime(true);
                 $report = $service->preflight($original->id,$policy,self::REVISION,$usage);
+                $preflightFinished = hrtime(true);
                 $generation = $service->generate($original->id,$policy,self::REVISION,$usage,$report,$usage === ImageUsage::Gallery);
+                $finished = hrtime(true);
+                if (getenv('SYMSVEL_DOCUMENTS_QUALIFY_GD') === '1') {
+                    fwrite(STDOUT, PHP_EOL.json_encode([
+                        'benchmark'=>'image_generation_persistence',
+                        'database'=>getenv('SYMSVEL_DOCUMENTS_TEST_ENGINE') ?: 'sqlite',
+                        'usage'=>$usage->value,'width'=>$report->width,'height'=>$report->height,
+                        'source_bytes'=>$original->size,'generated_slots'=>count($generation->outputs),
+                        'preflight_ms'=>round(($preflightFinished-$started)/1e6,2),
+                        'generation_persistence_ms'=>round(($finished-$preflightFinished)/1e6,2),
+                        'total_ms'=>round(($finished-$started)/1e6,2),
+                    ],JSON_THROW_ON_ERROR).PHP_EOL);
+                }
                 self::assertEquals($generation,$generations->find($generation->id));
                 foreach ($generation->outputs as $slot=>$output) {
                     $stream = $documentService->openRead($output->id);
