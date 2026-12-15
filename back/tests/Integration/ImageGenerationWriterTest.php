@@ -16,6 +16,8 @@ use SymSvel\Module\Documents\Image\ImageUsage;
 use SymSvel\Module\Documents\Persistence\DocumentRepository;
 use SymSvel\Module\Documents\Persistence\ImageGenerationRepository;
 use SymSvel\Module\Documents\Recovery\DocumentRecovery;
+use SymSvel\Module\Documents\Recovery\ImageGenerationRecovery;
+use Doctrine\DBAL\Exception\ForeignKeyConstraintViolationException;
 use SymSvel\Module\Documents\Recovery\RecoveryStatus;
 use SymSvel\Module\Documents\Storage\LocalStorageOperator;
 use SymSvel\Module\Documents\Storage\StorageOperatorInterface;
@@ -129,6 +131,130 @@ final class ImageGenerationWriterTest extends TestCase
             } finally {
                 foreach ($outputs as $output) { $output->close(); }
             }
+        }
+    }
+
+    public function testRecoveryPromotesOnlyTheCompleteVerifiedGeneration(): void
+    {
+        $outputs = $this->outputs();
+        try {
+            $generation = $this->generation($outputs);
+            $this->generations->reserve($generation);
+            $recovery = new ImageGenerationRecovery($this->documents,$this->generations,$this->storage);
+            $native = new DocumentRecovery($this->documents,$this->storage);
+            self::assertSame([$generation->id],$recovery->pendingIds());
+            $this->writeSlot($generation,$outputs,'thumbnail');
+            $report = $recovery->inspect($generation->id);
+            self::assertEquals($generation,$report['generation']);
+            self::assertSame(RecoveryStatus::VERIFIED,$report['original']);
+            self::assertSame([
+                'thumbnail'=>RecoveryStatus::VERIFIED,'list'=>RecoveryStatus::NOT_VISIBLE,'cover'=>RecoveryStatus::NOT_VISIBLE,
+            ],$report['outputs']);
+            self::assertSame($generation->id,$this->documents->generationIdForOutput($generation->outputs['thumbnail']->id));
+            $this->expectConflict(fn () => $native->recoverCreation($generation->outputs['thumbnail']->id));
+            $this->expectConflict(fn () => $native->discardConfirmedMissingCreation($generation->outputs['cover']->id));
+            $this->expectConflict(fn () => $recovery->recoverCreation($generation->id));
+            $this->writeSlot($generation,$outputs,'list');
+            $this->writeSlot($generation,$outputs,'cover');
+            $originalPath = $this->root.'/private/'.$this->original->storageKey;
+            file_put_contents($originalPath,'corrupt original');
+            $this->expectConflict(fn () => $recovery->recoverCreation($generation->id));
+            file_put_contents($originalPath,'immutable original');
+            $recovery->recoverCreation($generation->id);
+            self::assertEquals($generation,$this->generations->find($generation->id));
+            self::assertNull($recovery->inspect($generation->id));
+            self::assertSame([],$recovery->pendingIds());
+            $this->expectConflict(fn () => $recovery->abandon($generation->id));
+            foreach ($generation->outputs as $output) {
+                self::assertSame(RecoveryStatus::VERIFIED,$native->inspectReady($output->id));
+            }
+        } finally {
+            foreach ($outputs as $output) { $output->close(); }
+        }
+    }
+
+    public function testAbandonmentTransfersAllIntentsWithoutDeletingBytes(): void
+    {
+        $outputs = $this->outputs();
+        try {
+            $generation = $this->generation($outputs);
+            $this->generations->reserve($generation);
+            $this->writeSlot($generation,$outputs,'thumbnail');
+            $this->writeSlot($generation,$outputs,'list');
+            $recovery = new ImageGenerationRecovery($this->documents,$this->generations,$this->storage);
+            $native = new DocumentRecovery($this->documents,$this->storage);
+            $list = $generation->outputs['list'];
+            $path = $this->root.'/private/'.$list->storageKey;
+            file_put_contents($path,'unexpected bytes');
+            $this->expectConflict(fn () => $recovery->abandon($generation->id));
+            self::assertEquals($generation,$this->generations->findPending($generation->id));
+            self::assertSame([],$native->deletionIds());
+            file_put_contents($path,'verified synthetic list');
+
+            // An independent business FK prevents the transaction from
+            // detaching any of the earlier slots or recording partial intents.
+            $this->connection->executeStatement('CREATE TABLE example_relation (document_id VARCHAR(32) NOT NULL, CONSTRAINT fk_example_document FOREIGN KEY (document_id) REFERENCES symsvel_documents(id) ON DELETE RESTRICT)');
+            $this->connection->insert('example_relation',['document_id'=>$generation->outputs['cover']->id]);
+            try {
+                $recovery->abandon($generation->id);
+                self::fail('Expected restriction on abandonment.');
+            } catch (ForeignKeyConstraintViolationException) {
+                self::assertEquals($generation,$this->generations->findPending($generation->id));
+                self::assertSame([],$native->deletionIds());
+                foreach ($generation->outputs as $output) {
+                    self::assertEquals($output,$this->documents->findPending($output->id));
+                    self::assertSame($generation->id,$this->documents->generationIdForOutput($output->id));
+                }
+            }
+            $this->connection->delete('example_relation',['document_id'=>$generation->outputs['cover']->id]);
+            $ids = $recovery->abandon($generation->id);
+            self::assertSame(array_values(array_map(fn (Document $document)=>$document->id,$generation->outputs)),$ids);
+            self::assertNull($this->generations->findPending($generation->id));
+            self::assertNull($this->generations->find($generation->id));
+            foreach ($generation->outputs as $slot=>$output) {
+                self::assertNull($this->documents->findPending($output->id));
+                self::assertNull($this->documents->generationIdForOutput($output->id));
+                self::assertSame($output->storageKey,$this->documents->findDeletion($output->id)->storageKey);
+                self::assertSame($slot === 'cover' ? RecoveryStatus::NOT_VISIBLE : RecoveryStatus::PRESENT,$native->inspectDeletion($output->id));
+            }
+            self::assertFileExists($path);
+            self::assertSame(RecoveryStatus::VERIFIED,$native->inspectReady($this->original->id));
+            // Separate native recovery operation, after explicit operator
+            // confirmation of absence in this test-owned mounted volume.
+            $native->resumeDeletion($generation->outputs['thumbnail']->id);
+            $native->resumeDeletion($list->id);
+            $native->acknowledgeConfirmedMissingDeletion($generation->outputs['cover']->id);
+            self::assertSame([],$native->deletionIds());
+            self::assertSame(RecoveryStatus::VERIFIED,$native->inspectReady($this->original->id));
+        } finally {
+            foreach ($outputs as $output) { $output->close(); }
+        }
+    }
+
+    public function testFallbackGenerationCanBeAbandonedWithoutAnyDeletionIntent(): void
+    {
+        $generation = ImageGeneration::prepare($this->original,new ImagePolicy(coverMaxWidth:3840),str_repeat('b',64),ImageUsage::Cover,3840,960,false,[]);
+        $this->generations->reserve($generation);
+        $recovery = new ImageGenerationRecovery($this->documents,$this->generations,$this->storage);
+        self::assertSame([],$recovery->abandon($generation->id));
+        self::assertNull($recovery->inspect($generation->id));
+        $native = new DocumentRecovery($this->documents,$this->storage);
+        self::assertSame([],$native->deletionIds());
+        self::assertSame(RecoveryStatus::VERIFIED,$native->inspectReady($this->original->id));
+    }
+
+    private function writeSlot(ImageGeneration $generation,array $outputs,string $slot): void
+    {
+        $this->storage->write(StorageSpace::PRIVATE,$generation->outputs[$slot]->storageKey,$outputs[$slot]->stream());
+    }
+
+    private function expectConflict(callable $work): void
+    {
+        try {
+            $work();
+            self::fail('Expected recovery conflict.');
+        } catch (\RuntimeException $error) {
+            self::assertSame('documents.lifecycle.recovery_conflict',$error->getMessage());
         }
     }
 

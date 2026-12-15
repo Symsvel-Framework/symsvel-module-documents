@@ -80,6 +80,37 @@ final readonly class ImageGenerationRepository
         });
     }
 
+    /**
+     * @internal Explicit maintenance abandonment after inspection.
+     * Transfer each pending derivative to the existing durable deletion
+     * journal in the same transaction. Never mutate the filesystem here.
+     *
+     * @return list<string> Derivative deletion intent IDs.
+     */
+    public function abandonPending(ImageGeneration $generation): array
+    {
+        $this->documents->assertIndependentWrite();
+        return $this->connection->transactional(function () use ($generation): array {
+            if ($this->findPending($generation->id) != $generation) {
+                throw self::conflict();
+            }
+            $ids = [];
+            foreach ($generation->outputs as $slot=>$output) {
+                if ($this->connection->delete(self::SLOTS,[
+                    'generation_id'=>$generation->id,'slot'=>$slot,'document_id'=>$output->id,
+                ]) !== 1) {
+                    throw self::conflict();
+                }
+                $this->documents->requestPendingGenerationOutputDeletion($output);
+                $ids[] = $output->id;
+            }
+            if ($this->connection->delete(self::TABLE,['id'=>$generation->id,'state'=>'pending']) !== 1) {
+                throw self::conflict();
+            }
+            return $ids;
+        });
+    }
+
     /** @return list<string> */
     public function pendingIds(int $limit = 100, ?string $after = null): array
     {

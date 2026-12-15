@@ -166,13 +166,7 @@ final class DocumentRepository
                 return null;
             }
 
-            $this->connection->insert(self::DELETIONS, [
-                'id' => $document->id,
-                'storage_key' => $document->storageKey,
-                'storage_identity' => $document->storageIdentity(),
-                'visibility' => $document->visibility->value,
-                'created_at' => new \DateTimeImmutable('now', new \DateTimeZone('UTC')),
-            ], ['created_at' => Types::DATETIME_IMMUTABLE]);
+            $this->recordDeletionIntent($document);
 
             if (1 !== $this->connection->delete(self::TABLE, ['id' => $id, 'state' => 'ready'])) {
                 throw new \RuntimeException('documents.lifecycle.deletion_incomplete');
@@ -180,6 +174,54 @@ final class DocumentRepository
 
             return $document;
         });
+    }
+
+    /** @internal Maintenance, inside abandonment of the owning generation. */
+    public function requestPendingGenerationOutputDeletion(Document $document): void
+    {
+        if (!$this->connection->isAutoCommit() || !$this->connection->isTransactionActive()) {
+            throw new \RuntimeException('documents.lifecycle.active_transaction');
+        }
+        // The generation repository must have detached this exact slot in
+        // the same transaction. Other foreign-key restrictions remain active.
+        if ($this->findPending($document->id) != $document) {
+            throw new \RuntimeException('documents.lifecycle.recovery_conflict');
+        }
+        $this->recordDeletionIntent($document);
+        if (1 !== $this->connection->delete(self::TABLE, [
+            'id'=>$document->id,'state'=>'pending','storage_identity'=>$document->storageIdentity(),
+        ])) {
+            throw new \RuntimeException('documents.lifecycle.deletion_incomplete');
+        }
+    }
+
+    private function recordDeletionIntent(Document $document): void
+    {
+        $this->connection->insert(self::DELETIONS, [
+            'id' => $document->id,
+            'storage_key' => $document->storageKey,
+            'storage_identity' => $document->storageIdentity(),
+            'visibility' => $document->visibility->value,
+            'created_at' => new \DateTimeImmutable('now', new \DateTimeZone('UTC')),
+        ], ['created_at' => Types::DATETIME_IMMUTABLE]);
+    }
+
+    /** @internal Maintenance routing; no business access grant. */
+    public function generationIdForOutput(string $id): ?string
+    {
+        if (1 !== preg_match('/\A[0-9a-f]{32}\z/D', $id)) {
+            throw new \InvalidArgumentException('documents.metadata.invalid');
+        }
+        $owner = $this->connection->fetchOne(
+            'SELECT generation_id FROM symsvel_image_generation_slots WHERE document_id = ?', [$id],
+        );
+        if ($owner === false) {
+            return null;
+        }
+        if (!is_string($owner) || 1 !== preg_match('/\A[0-9a-f]{32}\z/D', $owner)) {
+            throw new \UnexpectedValueException('documents.metadata.corrupt');
+        }
+        return $owner;
     }
 
     /** @return list<string> */
@@ -296,6 +338,9 @@ final class DocumentRepository
     public function discardPending(Document $document): void
     {
         $this->assertIndependentWrite();
+        if ($this->generationIdForOutput($document->id) !== null) {
+            throw new \RuntimeException('documents.lifecycle.recovery_conflict');
+        }
         if (1 !== $this->connection->delete(self::TABLE, [
             'id' => $document->id,
             'storage_identity' => $document->storageIdentity(),
