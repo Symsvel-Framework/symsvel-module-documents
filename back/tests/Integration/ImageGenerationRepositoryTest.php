@@ -163,6 +163,38 @@ final class ImageGenerationRepositoryTest extends TestCase
         self::assertSame(1,(int)$this->connection->fetchOne('SELECT COUNT(*) FROM symsvel_documents'));
     }
 
+    public function testDerivativeCannotBecomeAnOriginal(): void
+    {
+        $gallery = $this->generation(ImageUsage::Gallery);
+        $this->generations->reserve($gallery);
+        $this->generations->promoteVerified($gallery);
+        $output = $gallery->outputs['thumbnail'];
+        self::assertEquals($this->original,$this->documents->findImageOriginal($this->original->id));
+        self::assertEquals($output,$this->documents->find($output->id));
+        self::assertNull($this->documents->findImageOriginal($output->id));
+        $policy = new ImagePolicy();
+        $invalid = ImageGeneration::prepare($output,$policy,str_repeat('c',64),ImageUsage::Cover,160,40,false,[]);
+        try {
+            $this->generations->reserve($invalid);
+            self::fail('A generated derivative must not be a generation source.');
+        } catch (\RuntimeException $error) {
+            self::assertSame('documents.lifecycle.incomplete',$error->getMessage());
+        }
+        self::assertNull($this->generations->findPending($invalid->id));
+        self::assertEquals($gallery,$this->generations->find($gallery->id));
+
+        // A corrupted source reference must fail closed on historical reads.
+        $fallback = ImageGeneration::prepare($this->original,$policy,str_repeat('c',64),ImageUsage::Cover,160,40,false,[]);
+        $this->generations->reserve($fallback);
+        $this->generations->promoteVerified($fallback);
+        $this->connection->update('symsvel_image_generations',[
+            'original_id'=>$output->id,'original_sha256'=>$output->sha256,
+        ],['id'=>$fallback->id]);
+        $this->expectException(\UnexpectedValueException::class);
+        $this->expectExceptionMessage('documents.metadata.corrupt');
+        $this->generations->find($fallback->id);
+    }
+
     public function testStoredPlanVersionIsRequiredForHistoricalReads(): void
     {
         $generation = $this->generation(ImageUsage::Gallery);

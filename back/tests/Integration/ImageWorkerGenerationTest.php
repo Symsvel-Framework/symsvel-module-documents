@@ -15,6 +15,7 @@ use SymSvel\Module\Documents\Image\ImageUsage;
 use SymSvel\Module\Documents\Image\ImageWorkerSupervisor;
 use SymSvel\Module\Documents\Image\ImageWorkerWorkspace;
 use SymSvel\Module\Documents\Image\ImageWorkerClient;
+use SymSvel\Module\Documents\Image\ImageWorkerClientFactory;
 use SymSvel\Module\Documents\Image\ImageGenerationService;
 use SymSvel\Module\Documents\Image\ImageGeneration;
 use SymSvel\Module\Documents\Image\ImageImportConfirmation;
@@ -377,6 +378,14 @@ final class ImageWorkerGenerationTest extends TestCase
             self::assertEquals($original,$gallery->document('modal'));
             self::assertEquals($gallery,$generations->find($gallery->id));
 
+            // Derivatives may be read as documents, never as new sources.
+            (new ImageProcessingLock($this->root))->run(function () use ($service,$gallery,$policy): void {
+                $this->reject(fn ()=>$service->preflight($gallery->outputs['thumbnail']->id,$policy,self::REVISION,ImageUsage::Cover),
+                    'documents.lifecycle.not_found');
+                $this->reject(fn ()=>$service->begin($gallery->outputs['thumbnail']->id,$policy,self::REVISION,ImageUsage::Cover),
+                    'documents.lifecycle.not_found');
+            });
+
             // The attempt ID is already recorded; do not invoke the worker
             // again or adopt an unrelated result. Hold the worker lock to
             // prove that rejection happens before another process runs.
@@ -405,6 +414,27 @@ final class ImageWorkerGenerationTest extends TestCase
         } finally {
             DatabaseFixture::close($connection);
         }
+    }
+
+    public function testDeploymentFactoryCreatesRealWorkerWithoutImplicitLimits(): void
+    {
+        // Explicit CI qualification values only, not production defaults.
+        $configuration = [
+            'maxPixels'=>'4000000','maxWorkingBytes'=>'134217728',
+            'maxOutputBytes'=>'1048576','addressSpaceBytes'=>'805306368',
+            'cpuSeconds'=>'15','wallSeconds'=>'25','fileBytes'=>'16777216','timeoutSeconds'=>'30',
+        ];
+        $worker = ImageWorkerClientFactory::create($this->root,$configuration);
+        $worker->qualify();
+        $source = $this->source();
+        try {
+            $report = $worker->preflight($source,new ImagePolicy(),self::REVISION,ImageUsage::Cover);
+            self::assertSame(3840,$report->width);
+            self::assertSame(960,$report->height);
+        } finally {
+            $source->close();
+        }
+        self::assertSame([],glob($this->root.'/system/documents-image-work-*'));
     }
 
     private function source(): PreparedUpload

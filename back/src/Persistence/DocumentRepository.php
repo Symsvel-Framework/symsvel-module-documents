@@ -107,14 +107,21 @@ final class DocumentRepository
         return $this->findByState($id, 'pending');
     }
 
-    private function findByState(string $id, string $state): ?Document
+    /** @internal Image sources must never be outputs of another generation. */
+    public function findImageOriginal(string $id): ?Document
+    {
+        return $this->findByState($id,'ready',true);
+    }
+
+    private function findByState(string $id, string $state, bool $originalOnly = false): ?Document
     {
         if (1 !== preg_match('/\A[0-9a-f]{32}\z/D', $id)) {
             throw new \InvalidArgumentException('documents.metadata.invalid');
         }
 
         $row = $this->connection->fetchAssociative(
-            'SELECT * FROM '.self::TABLE.' WHERE id = ? AND state = ?',
+            'SELECT * FROM '.self::TABLE.' WHERE id = ? AND state = ?'
+            .($originalOnly ? ' AND NOT EXISTS (SELECT 1 FROM symsvel_image_generation_slots s WHERE s.document_id = '.self::TABLE.'.id)' : ''),
             [$id, $state],
             [ParameterType::STRING, ParameterType::STRING],
         );

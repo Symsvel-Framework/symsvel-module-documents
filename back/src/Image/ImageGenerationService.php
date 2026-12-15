@@ -16,7 +16,7 @@ use SymSvel\Module\Documents\UploadPolicy;
 /**
  * @internal Generate private derivatives of an existing immutable original.
  * Trusted caller rechecks business permission and owns the retained preflight.
- * No DI activation, new upload workflow, HTTP endpoint or public projection.
+ * Deployment-configured service; no HTTP endpoint or public projection.
  */
 final readonly class ImageGenerationService
 {
@@ -131,7 +131,7 @@ final readonly class ImageGenerationService
 
     private function original(string $id): Document
     {
-        $original = $this->documents->find($id) ?? throw new \RuntimeException('documents.lifecycle.not_found');
+        $original = $this->documents->findImageOriginal($id) ?? throw new \RuntimeException('documents.lifecycle.not_found');
         if ($original->visibility !== DocumentVisibility::PRIVATE || $original->size < 1) {
             throw new \InvalidArgumentException('documents.metadata.invalid');
         }

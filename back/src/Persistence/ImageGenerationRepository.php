@@ -44,7 +44,7 @@ final readonly class ImageGenerationRepository
     {
         $this->documents->assertIndependentWrite();
         $this->connection->transactional(function () use ($generation): void {
-            if ($this->documents->find($generation->original->id) != $generation->original) {
+            if ($this->documents->findImageOriginal($generation->original->id) != $generation->original) {
                 throw self::conflict();
             }
             $this->connection->insert(self::TABLE,[
@@ -142,7 +142,7 @@ final readonly class ImageGenerationRepository
             throw new \RuntimeException('documents.lifecycle.active_transaction');
         }
         if ($original->visibility !== DocumentVisibility::PRIVATE || !array_is_list($generationIds)
-            || count($generationIds) > 1000 || $this->documents->find($original->id) != $original) {
+            || count($generationIds) > 1000 || $this->documents->findImageOriginal($original->id) != $original) {
             throw self::conflict();
         }
         $generations = [];
@@ -239,7 +239,7 @@ final readonly class ImageGenerationRepository
             return null;
         }
         try {
-            $original = $this->documents->find((string)$row['original_id']);
+            $original = $this->documents->findImageOriginal((string)$row['original_id']);
             $width = filter_var($row['width'],FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
             $height = filter_var($row['height'],FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
             $planVersion = filter_var($row['plan_version'],FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);

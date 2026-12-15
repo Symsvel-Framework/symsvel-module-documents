@@ -146,3 +146,6 @@ EN: internal grouped withdrawal staging preserves bytes until the business trans
 
 FR : une suppression groupée pourra acquitter chaque intention native atomiquement avec l'avancement métier, après effacement physique réussi. Un fichier manquant reste à réconcilier en maintenance ; aucun effacement automatique sur absence de métadonnées. Le raccordement Contents reste à livrer.
 EN: grouped deletion can acknowledge each native intent atomically with business progress after successful physical removal. Missing files require maintenance reconciliation; no automatic deletion based on absent metadata. Contents wiring remains to deliver.
+
+FR : les limites techniques du traitement d'images sont une configuration serveur distincte des tailles éditoriales ROLE_DEV. Aucun plafond de production implicite ; les huit variables documentées côté développeur devront être qualifiées sur l'hôte réel avant activation. Les dérivés ne servent jamais d'originaux. Aucun nouvel endpoint d'import dans ce lot.
+EN: technical image-processing limits are server configuration distinct from ROLE_DEV editorial sizes. No implicit production ceiling; the eight variables in developer documentation require actual host qualification before activation. Derivatives never serve as originals. No new upload endpoint in this lot.
