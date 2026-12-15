@@ -77,6 +77,53 @@ final readonly class ImageWorkerWorkspace
         }
     }
 
+    /** Reopen an existing, exclusively staged job in the trusted child. */
+    public static function attach(string $storageRoot, string $directory): self
+    {
+        if (PHP_OS_FAMILY !== 'Linux') {
+            throw self::unavailable();
+        }
+        // Validate the same trusted root as stage(), not a request path.
+        new LocalStorageOperator($storageRoot);
+        $root = realpath($storageRoot);
+        if ($root === false || dirname($directory) !== $root.'/system'
+            || !preg_match('/\Adocuments-image-work-[a-f0-9]{32}\z/D', basename($directory))) {
+            throw self::unavailable();
+        }
+        $system = $root.'/system';
+        $workspace = new self($system, self::directoryNode($system), $directory, self::directoryNode($directory));
+        $workspace->assertFileSet([self::SOURCE]);
+
+        return $workspace;
+    }
+
+    /** Child-only bounded source copy; verify identity, digest and actual MIME. */
+    public function prepareSource(int $size, string $sha256, UploadPolicy $policy): PreparedUpload
+    {
+        if ($size < 1 || $size > $policy->maxBytes || !preg_match('/\A[a-f0-9]{64}\z/D', $sha256)) {
+            throw self::invalidResult();
+        }
+        $stream = $this->openKnownFile(self::SOURCE, $size);
+        $prepared = null;
+        try {
+            $stat = fstat($stream);
+            if ($stat === false || $stat['size'] !== $size) {
+                throw self::invalidResult();
+            }
+            $prepared = (new UploadPreparer())->prepareStream($stream, self::SOURCE, $policy);
+            $this->fileNode(self::SOURCE, $stat);
+            if ($prepared->size !== $size || !hash_equals($sha256, $prepared->sha256)) {
+                throw self::invalidResult();
+            }
+            return $prepared;
+        } catch (\Throwable $error) {
+            $prepared?->close();
+            throw $error;
+        } finally {
+            fclose($stream);
+        }
+    }
+
     /** Internal absolute directory for the trusted worker entry point. */
     public function directory(): string
     {

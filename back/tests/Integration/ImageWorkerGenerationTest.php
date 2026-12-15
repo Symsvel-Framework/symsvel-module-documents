@@ -177,8 +177,16 @@ final class ImageWorkerGenerationTest extends TestCase
 
     private function runWorker(ImageWorkerWorkspace $workspace, PreparedUpload $source, ImagePolicy $policy, ImageUsage $usage, bool $confirmed, int $limit, string $fingerprint, string $revision = self::REVISION, string $mode = 'generate'): void
     {
-        $supervisor = new ImageWorkerSupervisor(PHP_BINARY, dirname(__DIR__).'/Fixtures/image-worker-generation.php', 30);
-        $supervisor->run([$this->root,$workspace->directory(),ImagePolicyCodec::encode($policy),$usage->value,$confirmed?'1':'0',$source->sha256,(string)$limit,$mode,$revision,$fingerprint]);
+        $supervisor = new ImageWorkerSupervisor(PHP_BINARY, dirname(__DIR__,2).'/bin/image-worker.php', 30);
+        $configuration = json_encode([
+            'policy'=>ImagePolicyCodec::encode($policy),'usage'=>$usage->value,'revision'=>$revision,
+            'mode'=>$mode,'confirmed'=>$confirmed,'fingerprint'=>$fingerprint,
+            'sourceMime'=>$source->mimeType,'sourceSize'=>$source->size,'sourceSha256'=>$source->sha256,
+            'maxPixels'=>4_000_000,'maxWorkingBytes'=>128*1024*1024,'businessMaxBytes'=>null,
+            'maxOutputBytes'=>$limit,'addressSpaceBytes'=>768*1024*1024,'cpuSeconds'=>15,
+            'wallSeconds'=>25,'fileBytes'=>16*1024*1024,
+        ], JSON_THROW_ON_ERROR);
+        $supervisor->run([dirname(__DIR__,3).'/vendor/autoload.php',$this->root,$workspace->directory(),$configuration]);
     }
 
     private function source(): PreparedUpload

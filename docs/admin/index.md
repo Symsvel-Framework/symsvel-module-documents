@@ -110,3 +110,6 @@ EN: experimental two-phase qualification: format and warning preflight, then gen
 
 FR : le worker expérimental est lancé avec un environnement minimal, sans hériter des variables du Back. Le PHP CLI doit disposer de ses extensions via sa configuration système ; aucun rétablissement automatique de variables sensibles. Aucune activation des imports.
 EN: experimental worker starts with a minimal environment, without inheriting Back variables. PHP CLI must provide extensions through its system configuration; no automatic restoration of sensitive variables. Imports not enabled.
+
+FR : le point d'entrée natif Documents est distribué avec le module et testé sans Kernel Back. Aucun nouveau paramètre utilisateur, aucune activation des imports.
+EN: native Documents entry point is distributed with the module and tested without Back Kernel. No new user setting or upload activation.
