@@ -25,6 +25,7 @@ final class GdImageVariantGenerator
         bool $confirmed,
         ?int $businessMaxBytes = null,
         ImageUsage $usage = ImageUsage::Gallery,
+        bool $publicOriginal = false,
     ): array {
         if ($maxOutputBytes < 1 || $maxOutputBytes > 256 * 1024 * 1024) {
             throw new \InvalidArgumentException('documents.upload.invalid_image_policy');
@@ -34,6 +35,9 @@ final class GdImageVariantGenerator
         $orientation = $admission->orientation;
         $plan = $admission->plan;
         $plan->assertConfirmed($confirmed);
+        if ($publicOriginal) {
+            $plan = $plan->publicOriginalRepresentation($confirmed);
+        }
 
         // Experimental encoding policy, not a decision for public delivery.
         // GIF palette conversion after resampling would lose partial alpha;
@@ -63,8 +67,9 @@ final class GdImageVariantGenerator
             $raster = (new GdImageOrienter())->apply($raster, $orientation);
             $this->assertRaster($raster, $admission->width, $admission->height);
 
-            // No physical output for an exact or confirmed original reference
-            // or for a disabled preset. Still decode to check the source.
+            // Private generation never duplicates original references.
+            // Explicit public-original mode instead encodes one fresh raster
+            // at the original oriented dimensions, with no copied metadata.
             foreach ($plan->variants as $preset => $variant) {
                 if ($variant['mode'] !== 'generate') {
                     continue;

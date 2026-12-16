@@ -66,7 +66,7 @@ try {
                 $preflight->assertCurrent($request->fingerprint);
                 $result = (new GdImageVariantGenerator())->generate(
                     $source,$request->policy,$request->budget,$request->maxOutputBytes,$request->confirmed,
-                    $request->businessMaxBytes,$request->usage,
+                    $request->businessMaxBytes,$request->usage,$request->mode === 'public_original',
                 );
             } catch (\InvalidArgumentException | \DomainException | \RuntimeException $error) {
                 $reason = ImageWorkerRejection::fromFailure($error);

@@ -77,7 +77,7 @@ final readonly class ImageWorkerRequest
             || !is_string($data['sourceMime']) || !is_string($data['sourceSha256'])
             || !preg_match('/\A[a-f0-9]{64}\z/D', $data['revision'])
             || !preg_match('/\A[a-f0-9]{64}\z/D', $data['sourceSha256'])
-            || !in_array($data['mode'], ['preflight','generate'], true)
+            || !in_array($data['mode'], ['preflight','generate','public_original'], true)
             || ($data['mode'] === 'preflight'
                 ? ($data['confirmed'] || $data['fingerprint'] !== '-')
                 : !preg_match('/\A[a-f0-9]{64}\z/D', $data['fingerprint']))) {

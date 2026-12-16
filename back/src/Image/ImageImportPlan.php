@@ -98,6 +98,24 @@ final readonly class ImageImportPlan
         return new self($variants, $insufficient, $usage, 1);
     }
 
+    /**
+     * @internal Separate worker output contract, NOT a persisted private
+     * generation plan. All original-reference slots have identical geometry;
+     * encode one fresh raster for the first such slot, no disabled outputs.
+     */
+    public function publicOriginalRepresentation(bool $confirmed): self
+    {
+        $this->assertConfirmed($confirmed);
+        foreach ($this->variants as $slot=>$variant) {
+            if ($variant['mode'] === 'original') {
+                return new self([$slot=>[
+                    'mode'=>'generate','width'=>$variant['width'],'height'=>$variant['height'],
+                ]],[],$this->usage,$this->version);
+            }
+        }
+        throw new \InvalidArgumentException('documents.upload.invalid_image_policy');
+    }
+
     public function requiresConfirmation(): bool
     {
         return $this->insufficient !== [];

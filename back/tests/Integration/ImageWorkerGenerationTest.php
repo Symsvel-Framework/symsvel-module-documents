@@ -519,6 +519,85 @@ final class ImageWorkerGenerationTest extends TestCase
         }
     }
 
+    public function testPublicOriginalWorkerReencodesOnceAndKeepsPrivateSource(): void
+    {
+        $client = new ImageWorkerClient($this->root,new ImageDecodeBudget(4_000_000,128*1024*1024),
+            new LinuxImageWorkerLimits(768*1024*1024,15,25,16*1024*1024),1048576,30,PHP_BINARY);
+        $source = $this->source();
+        try {
+            // Normal cover has no original reference at these dimensions.
+            try {
+                $client->encodePublicOriginal($source,new ImagePolicy(),self::REVISION,ImageUsage::Cover,3840,960,false);
+                self::fail('Generated-only plan cannot request original representation.');
+            } catch (\InvalidArgumentException $error) {
+                self::assertSame('documents.upload.invalid_image_policy',$error->getMessage());
+            }
+            // Gallery has a confirmed original modal. Alpha and dimensions
+            // are retained, without exposing original bytes or paths.
+            try {
+                $client->encodePublicOriginal($source,new ImagePolicy(),self::REVISION,ImageUsage::Gallery,3840,960,false);
+                self::fail('Historical confirmation is required.');
+            } catch (\DomainException $error) {
+                self::assertSame('documents.upload.image_confirmation_required',$error->getMessage());
+            }
+            $output = $client->encodePublicOriginal($source,new ImagePolicy(),self::REVISION,ImageUsage::Gallery,3840,960,true);
+            try {
+                $raster = imagecreatefromstring(stream_get_contents($output->stream()));
+                self::assertSame(3840,imagesx($raster));
+                self::assertSame(960,imagesy($raster));
+                self::assertSame(80,imagecolorsforindex($raster,imagecolorat($raster,0,0))['alpha']);
+                self::assertSame('image/png',$output->mimeType);
+                self::assertSame($source->sha256,hash('sha256',stream_get_contents($source->stream())));
+            } finally { $output->close(); }
+            try {
+                $client->encodePublicOriginal($source,new ImagePolicy(),self::REVISION,ImageUsage::Gallery,3840,959,true);
+                self::fail('Mismatched historical geometry must be rejected.');
+            } catch (ImageWorkerRejected $error) {
+                self::assertSame(ImageWorkerRejection::PreflightChanged,$error->reason);
+            }
+            $limited = new ImageWorkerClient($this->root,new ImageDecodeBudget(4_000_000,128*1024*1024),
+                new LinuxImageWorkerLimits(768*1024*1024,15,25,16*1024*1024),1,30,PHP_BINARY);
+            try {
+                $limited->encodePublicOriginal($source,new ImagePolicy(),self::REVISION,ImageUsage::Gallery,3840,960,true);
+                self::fail('Original-size output must obey the output ceiling.');
+            } catch (ImageWorkerRejected $error) {
+                self::assertSame(ImageWorkerRejection::VariantTooLarge,$error->reason);
+            }
+        } finally { $source->close(); }
+
+        // JPEG COM is accepted by the existing still/orientation admission.
+        // Verify a fresh encoding does not carry the original comment.
+        $raster = imagecreatetruecolor(64,32);
+        $stream = tmpfile();
+        try {
+            self::assertTrue(imagejpeg($raster,$stream,90));
+            rewind($stream);
+            $jpeg = stream_get_contents($stream);
+            $marker = 'private-fixture-comment-'.bin2hex(random_bytes(8));
+            $jpeg = substr($jpeg,0,2)."\xFF\xFE".pack('n',strlen($marker)+2).$marker.substr($jpeg,2);
+            ftruncate($stream,0);
+            rewind($stream);
+            fwrite($stream,$jpeg);
+            rewind($stream);
+            $source = (new UploadPreparer())->prepareStream($stream,'private.jpg',new UploadPolicy(1048576,['image/jpeg'=>'jpeg']));
+        } finally { fclose($stream); }
+        try {
+            $output = $client->encodePublicOriginal($source,new ImagePolicy(),self::REVISION,ImageUsage::Cover,64,32,false);
+            try {
+                $bytes = stream_get_contents($output->stream());
+                self::assertStringNotContainsString($marker,$bytes);
+                self::assertStringContainsString($marker,stream_get_contents($source->stream()));
+                self::assertNotSame($source->sha256,$output->sha256);
+                $decoded = imagecreatefromstring($bytes);
+                self::assertSame(64,imagesx($decoded));
+                self::assertSame(32,imagesy($decoded));
+            } finally { $output->close(); }
+        } finally { $source->close(); }
+        self::assertSame([],glob($this->root.'/public/*'));
+        self::assertSame([],glob($this->root.'/private/*'));
+        self::assertSame([],glob($this->root.'/system/documents-image-work-*'));
+    }
+
     private function source(): PreparedUpload
     {
         $image = imagecreatetruecolor(3840,960);

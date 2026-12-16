@@ -34,6 +34,9 @@ final class ImageWorkerRequestTest extends TestCase
         ] as $changes) {
             $this->reject(json_encode(array_replace($data,$changes),JSON_THROW_ON_ERROR));
         }
+        $public = array_replace($data,['mode'=>'public_original','fingerprint'=>str_repeat('c',64)]);
+        self::assertSame('public_original',ImageWorkerRequest::decode(json_encode($public,JSON_THROW_ON_ERROR))->mode);
+        $this->reject(json_encode(array_replace($public,['fingerprint'=>'-']),JSON_THROW_ON_ERROR));
         $this->reject(json_encode($data,JSON_THROW_ON_ERROR).' ');
         $this->reject(str_replace('"confirmed":false','"confirmed":false,"confirmed":false',json_encode($data,JSON_THROW_ON_ERROR)));
         unset($data['cpuSeconds']);

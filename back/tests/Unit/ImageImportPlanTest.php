@@ -103,6 +103,22 @@ final class ImageImportPlanTest extends TestCase
         self::assertSame(['mode'=>'generate','width'=>1280,'height'=>400], $custom->variants['cover']);
     }
 
+    public function testPublicOriginalPlanEncodesOnlyOneOriginalReference(): void
+    {
+        $private = ImageImportPlan::forImage(new ImagePolicy(),1,1,100);
+        $representation = $private->publicOriginalRepresentation(true);
+        self::assertSame(['thumbnail'=>['mode'=>'generate','width'=>1,'height'=>1]],$representation->variants);
+        self::assertSame([], $representation->insufficient);
+        self::assertSame('original',$private->variants['thumbnail']['mode']);
+        self::assertSame('original',$private->variants['modal']['mode']);
+        self::assertSame(['thumbnail','list','cover','modal'],$private->insufficient);
+        $cover = ImageImportPlan::forImage(new ImagePolicy(),1920,480,100,usage:ImageUsage::Cover);
+        self::assertSame(['cover'=>['mode'=>'generate','width'=>1920,'height'=>480]],$cover->publicOriginalRepresentation(false)->variants);
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessage('documents.upload.image_confirmation_required');
+        $private->publicOriginalRepresentation(false);
+    }
+
     public function testCoverDoesNotBypassHardImportLimits(): void
     {
         $this->expectExceptionMessage('documents.upload.image_dimensions');

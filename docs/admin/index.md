@@ -155,3 +155,6 @@ EN: first internal static derivative projection contract, without exposing priva
 
 FR : retrait natif des projections publiques préparé sans effacer les originaux ou dérivés privés. Une republication doit utiliser une nouvelle URL. Les caches externes peuvent conserver des octets après retrait de l'origine. Le raccordement au cycle éditorial et la récupération via Tooling restent à livrer.
 EN: native public projection withdrawal staged without deleting private originals or variants. Republication requires a fresh URL. External caches may retain bytes after origin withdrawal. Editorial lifecycle wiring and Tooling recovery remain to deliver.
+
+FR : lorsqu'un format utilise les dimensions originales, une future publication pourra utiliser une représentation réencodée unique, sans copier directement le fichier privé. Le worker applique les mêmes limites techniques et la confirmation existante. Le raccordement au stockage public reste à livrer.
+EN: when a format uses original dimensions, future publication can use one re-encoded representation instead of copying the private source. Worker applies the same technical limits and retained confirmation. Public storage wiring remains to deliver.

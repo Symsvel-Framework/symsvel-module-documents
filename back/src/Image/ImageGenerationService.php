@@ -110,6 +110,37 @@ final readonly class ImageGenerationService
         }
     }
 
+    /**
+     * @internal Prepare a single original-size public candidate, still
+     * private. Caller must load the exact ready generation from the native
+     * repository, hold its business reference and own publication authority.
+     * Never generate from current editable settings or browser dimensions.
+     * Caller owns the returned snapshot; no persistence or public I/O here.
+     */
+    public function preparePublicOriginal(ImageGeneration $generation,?int $businessMaxBytes = null): PreparedUpload
+    {
+        $this->documents->assertIndependentWrite();
+        $generation->plan->publicOriginalRepresentation($generation->confirmed);
+        // Do not reinterpret a historical planning version if this worker
+        // does not support it. Current v1 contract is unchanged.
+        if ($generation->plan->version !== ImageImportPlan::CURRENT_VERSION) {
+            throw new \InvalidArgumentException('documents.upload.invalid_image_policy');
+        }
+        $original = $this->original($generation->original->id);
+        if ($original != $generation->original) {
+            throw new \RuntimeException('documents.lifecycle.integrity');
+        }
+        $source = $this->prepareOriginal($original,$generation->policy,$businessMaxBytes);
+        try {
+            return $this->worker->encodePublicOriginal(
+                $source,$generation->policy,$generation->policyRevision,$generation->usage,
+                $generation->width,$generation->height,$generation->confirmed,$businessMaxBytes,
+            );
+        } finally {
+            $source->close();
+        }
+    }
+
     private function generatePrepared(
         Document $original, PreparedUpload $source, ImagePolicy $policy, string $revision, ImageUsage $usage,
         ImagePreflight $expected, bool $confirmed, ?int $businessMaxBytes, ?string $generationId = null,

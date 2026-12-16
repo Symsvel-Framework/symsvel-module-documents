@@ -145,6 +145,35 @@ final readonly class ImageWorkerClient
         }
     }
 
+    /**
+     * @internal Produce exactly one re-encoded original-size representation
+     * for a trusted historical plan with an original-reference slot.
+     * Same worker, limits, lock, source/fingerprint and manifest checks.
+     * Returns a private temporary snapshot, never publishes or persists it.
+     * No additional preflight process: dimensions come from the retained
+     * generation; the child independently rederives them from actual bytes.
+     */
+    public function encodePublicOriginal(
+        PreparedUpload $source,ImagePolicy $policy,string $revision,ImageUsage $usage,
+        int $width,int $height,bool $confirmed,?int $businessMaxBytes = null,
+    ): PreparedUpload {
+        $current = ImagePreflight::forDimensions(
+            $source,$policy,$revision,$this->budget,$this->maxOutputBytes,$usage,$width,$height,$businessMaxBytes,
+        );
+        $expected = $current->plan->publicOriginalRepresentation($confirmed);
+        $configuration = $this->configuration($source,$policy,$revision,$usage,$businessMaxBytes,
+            'public_original',$confirmed,$current->fingerprint());
+        $workspace = $this->execute($source,$policy,$businessMaxBytes,$configuration);
+        $outputs = $workspace->collectResult($source,$policy,$expected,$confirmed,$this->maxOutputBytes);
+        try {
+            $workspace->cleanup();
+            return $outputs[array_key_first($expected->variants)];
+        } catch (\Throwable $error) {
+            foreach ($outputs as $output) { $output->close(); }
+            throw $error;
+        }
+    }
+
     private function configuration(
         PreparedUpload $source, ImagePolicy $policy, string $revision, ImageUsage $usage,
         ?int $businessMaxBytes, string $mode, bool $confirmed, string $fingerprint,
