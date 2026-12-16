@@ -6,6 +6,7 @@ namespace SymSvel\Module\Documents;
 
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 use SymSvel\Module\Documents\Persistence\DocumentRepository;
+use SymSvel\Module\Documents\Recovery\DeletionIntent;
 use SymSvel\Module\Documents\Storage\StorageOperatorInterface;
 use SymSvel\Module\Documents\Storage\StoragePathResolver;
 use SymSvel\Module\Documents\Storage\StorageSpace;
@@ -154,6 +155,31 @@ final class DocumentService
             return true;
         } catch (\Throwable $exception) {
             throw new DocumentDeletionException($id, $exception);
+        }
+    }
+
+    /**
+     * @internal Delete bytes of an exact already committed private intent.
+     * Trusted consumer owns authorization, exclusive attempt ownership and
+     * durable correlation. No enclosing transaction during filesystem I/O.
+     * This deliberately leaves the native intent intact: the consumer must
+     * acknowledge it together with its own progress in a later transaction.
+     * Missing bytes are an ambiguous failure, never an online success.
+     */
+    public function deletePreparedBytes(DeletionIntent $intent): void
+    {
+        $this->repository->assertIndependentWrite();
+        try {
+            if ($intent->visibility !== DocumentVisibility::PRIVATE
+                || $this->repository->findDeletion($intent->id) != $intent) {
+                throw new \RuntimeException('documents.lifecycle.recovery_conflict');
+            }
+            $this->repository->assertNoLiveDeletionTarget($intent);
+            if (!$this->storage->delete(StorageSpace::PRIVATE,$intent->storageKey)) {
+                throw new \RuntimeException('documents.lifecycle.deletion_incomplete');
+            }
+        } catch (\Throwable $error) {
+            throw new DocumentDeletionException($intent->id,$error);
         }
     }
 

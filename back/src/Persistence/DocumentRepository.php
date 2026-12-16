@@ -10,6 +10,7 @@ use Doctrine\DBAL\Types\Types;
 use SymSvel\Module\Documents\Document;
 use SymSvel\Module\Documents\DocumentVisibility;
 use SymSvel\Module\Documents\Recovery\DeletionIntent;
+use SymSvel\Module\Documents\Image\ImagePublicProjection;
 use SymSvel\Module\Documents\Storage\StoragePathResolver;
 
 /** @internal Metadata persistence only; no authorization or filesystem mutation. */
@@ -40,10 +41,58 @@ final class DocumentRepository
         $this->persist($document, 'pending');
     }
 
+    /** @internal Reserve a derivative within its enclosing generation transaction. */
+    public function reserveGenerationOutput(Document $document): void
+    {
+        if (!$this->connection->isAutoCommit() || !$this->connection->isTransactionActive()) {
+            throw new \RuntimeException('documents.lifecycle.active_transaction');
+        }
+        $this->persist($document, 'pending');
+    }
+
     public function markReady(string $id): void
     {
         $this->assertIndependentWrite();
+        if (false !== $this->connection->fetchOne(
+            'SELECT document_id FROM symsvel_image_generation_slots WHERE document_id = ?
+             UNION ALL SELECT document_id FROM symsvel_image_public_projections WHERE document_id = ?', [$id,$id],
+        )) {
+            throw new \RuntimeException('documents.lifecycle.recovery_conflict');
+        }
         if (1 !== $this->connection->update(self::TABLE, ['state' => 'ready'], ['id' => $id, 'state' => 'pending'])) {
+            throw new \RuntimeException('documents.lifecycle.incomplete');
+        }
+    }
+
+    /** @internal Only within the atomic promotion of the owning generation. */
+    public function markGenerationOutputReady(Document $document, string $generationId): void
+    {
+        if (!$this->connection->isAutoCommit() || !$this->connection->isTransactionActive()) {
+            throw new \RuntimeException('documents.lifecycle.active_transaction');
+        }
+        if ($this->connection->fetchOne(
+            'SELECT generation_id FROM symsvel_image_generation_slots WHERE document_id = ?', [$document->id],
+        ) !== $generationId || $this->findPending($document->id) != $document
+            || 1 !== $this->connection->update(self::TABLE, ['state'=>'ready'], [
+                'id'=>$document->id,'state'=>'pending','storage_identity'=>$document->storageIdentity(),
+            ])) {
+            throw new \RuntimeException('documents.lifecycle.incomplete');
+        }
+    }
+
+    /** @internal Atomic promotion of the owning public projection. */
+    public function markPublicProjectionReady(Document $document): void
+    {
+        if (!$this->connection->isAutoCommit() || !$this->connection->isTransactionActive()) {
+            throw new \RuntimeException('documents.lifecycle.active_transaction');
+        }
+        if ($document->visibility !== DocumentVisibility::PUBLIC
+            || $this->connection->fetchOne(
+                'SELECT state FROM symsvel_image_public_projections WHERE document_id = ?',[$document->id],
+            ) !== 'publishing' || $this->findPending($document->id) != $document
+            || $this->connection->update(self::TABLE,['state'=>'ready'],[
+                'id'=>$document->id,'state'=>'pending','storage_identity'=>$document->storageIdentity(),
+            ]) !== 1) {
             throw new \RuntimeException('documents.lifecycle.incomplete');
         }
     }
@@ -77,14 +126,21 @@ final class DocumentRepository
         return $this->findByState($id, 'pending');
     }
 
-    private function findByState(string $id, string $state): ?Document
+    /** @internal Image sources must never be outputs of another generation. */
+    public function findImageOriginal(string $id): ?Document
+    {
+        return $this->findByState($id,'ready',true);
+    }
+
+    private function findByState(string $id, string $state, bool $originalOnly = false): ?Document
     {
         if (1 !== preg_match('/\A[0-9a-f]{32}\z/D', $id)) {
             throw new \InvalidArgumentException('documents.metadata.invalid');
         }
 
         $row = $this->connection->fetchAssociative(
-            'SELECT * FROM '.self::TABLE.' WHERE id = ? AND state = ?',
+            'SELECT * FROM '.self::TABLE.' WHERE id = ? AND state = ?'
+            .($originalOnly ? ' AND NOT EXISTS (SELECT 1 FROM symsvel_image_generation_slots s WHERE s.document_id = '.self::TABLE.'.id)' : ''),
             [$id, $state],
             [ParameterType::STRING, ParameterType::STRING],
         );
@@ -136,13 +192,10 @@ final class DocumentRepository
                 return null;
             }
 
-            $this->connection->insert(self::DELETIONS, [
-                'id' => $document->id,
-                'storage_key' => $document->storageKey,
-                'storage_identity' => $document->storageIdentity(),
-                'visibility' => $document->visibility->value,
-                'created_at' => new \DateTimeImmutable('now', new \DateTimeZone('UTC')),
-            ], ['created_at' => Types::DATETIME_IMMUTABLE]);
+            if (ImagePublicProjection::matchesPublicKey($document->id,$document->storageKey)) {
+                throw new \RuntimeException('documents.lifecycle.recovery_conflict');
+            }
+            $this->recordDeletionIntent($document);
 
             if (1 !== $this->connection->delete(self::TABLE, ['id' => $id, 'state' => 'ready'])) {
                 throw new \RuntimeException('documents.lifecycle.deletion_incomplete');
@@ -150,6 +203,91 @@ final class DocumentRepository
 
             return $document;
         });
+    }
+
+    /** @internal Inside withdrawal of the owning generation. */
+    public function requestGenerationOutputDeletion(Document $document, string $state): void
+    {
+        $this->requestDeletionForState($document,$state);
+    }
+
+    /**
+     * @internal Stage the original's deletion in the consumer's transaction.
+     * All business and generation links must have been detached first.
+     * Never delete physical bytes before the enclosing transaction commits.
+     */
+    public function requestOriginalDeletionInTransaction(Document $document): void
+    {
+        $this->requestDeletionForState($document,'ready');
+    }
+
+    /** @internal Projection owner has detached its exact link in this transaction. */
+    public function requestPublicProjectionDeletionInTransaction(Document $document,string $state): void
+    {
+        if ($document->visibility !== DocumentVisibility::PUBLIC
+            || !ImagePublicProjection::matchesPublicKey($document->id,$document->storageKey)) {
+            throw new \RuntimeException('documents.lifecycle.recovery_conflict');
+        }
+        $this->requestDeletionForState($document,$state);
+    }
+
+    private function requestDeletionForState(Document $document,string $state): void
+    {
+        if (!$this->connection->isAutoCommit() || !$this->connection->isTransactionActive()) {
+            throw new \RuntimeException('documents.lifecycle.active_transaction');
+        }
+        // The consumer or generation repository must have detached its
+        // exact links in this transaction. Other FK restrictions remain active.
+        if (!in_array($state,['pending','ready'],true)
+            || $this->findByState($document->id,$state) != $document) {
+            throw new \RuntimeException('documents.lifecycle.recovery_conflict');
+        }
+        $this->recordDeletionIntent($document);
+        if (1 !== $this->connection->delete(self::TABLE, [
+            'id'=>$document->id,'state'=>$state,'storage_identity'=>$document->storageIdentity(),
+        ])) {
+            throw new \RuntimeException('documents.lifecycle.deletion_incomplete');
+        }
+    }
+
+    private function recordDeletionIntent(Document $document): void
+    {
+        $this->connection->insert(self::DELETIONS, [
+            'id' => $document->id,
+            'storage_key' => $document->storageKey,
+            'storage_identity' => $document->storageIdentity(),
+            'visibility' => $document->visibility->value,
+            'created_at' => new \DateTimeImmutable('now', new \DateTimeZone('UTC')),
+        ], ['created_at' => Types::DATETIME_IMMUTABLE]);
+    }
+
+    /** @internal Maintenance routing; no business access grant. */
+    public function generationIdForOutput(string $id): ?string
+    {
+        if (1 !== preg_match('/\A[0-9a-f]{32}\z/D', $id)) {
+            throw new \InvalidArgumentException('documents.metadata.invalid');
+        }
+        $owner = $this->connection->fetchOne(
+            'SELECT generation_id FROM symsvel_image_generation_slots WHERE document_id = ?', [$id],
+        );
+        if ($owner === false) {
+            return null;
+        }
+        if (!is_string($owner) || 1 !== preg_match('/\A[0-9a-f]{32}\z/D', $owner)) {
+            throw new \UnexpectedValueException('documents.metadata.corrupt');
+        }
+        return $owner;
+    }
+
+    /** @internal Route pending projection evidence through its owning service. */
+    public function isPublicProjection(string $id): bool
+    {
+        if (!preg_match('/\A[a-f0-9]{32}\z/D',$id)) {
+            throw new \InvalidArgumentException('documents.metadata.invalid');
+        }
+        return $this->connection->fetchOne(
+            'SELECT document_id FROM symsvel_image_public_projections WHERE document_id = ?',[$id],
+        ) !== false;
     }
 
     /** @return list<string> */
@@ -266,6 +404,9 @@ final class DocumentRepository
     public function discardPending(Document $document): void
     {
         $this->assertIndependentWrite();
+        if ($this->generationIdForOutput($document->id) !== null || $this->isPublicProjection($document->id)) {
+            throw new \RuntimeException('documents.lifecycle.recovery_conflict');
+        }
         if (1 !== $this->connection->delete(self::TABLE, [
             'id' => $document->id,
             'storage_identity' => $document->storageIdentity(),
@@ -285,6 +426,54 @@ final class DocumentRepository
     public function completeDeletionIntent(DeletionIntent $intent): void
     {
         $this->assertIndependentWrite();
+        if (ImagePublicProjection::matchesPublicKey($intent->id,$intent->storageKey)) {
+            throw new \RuntimeException('documents.lifecycle.recovery_conflict');
+        }
+        $this->removeDeletionIntent($intent);
+    }
+
+    /**
+     * @internal Acknowledge a private intent atomically with consumer progress.
+     * Caller MUST have observed successful deletion by deletePreparedBytes,
+     * or independently confirmed absence under the maintenance contract.
+     * No filesystem I/O, no inference from absence of database metadata.
+     * Consumer owns the enclosing transaction and must propagate failures.
+     */
+    public function completeDeletionIntentInTransaction(DeletionIntent $intent): void
+    {
+        if (!$this->connection->isAutoCommit() || !$this->connection->isTransactionActive()) {
+            throw new \RuntimeException('documents.lifecycle.active_transaction');
+        }
+        if ($intent->visibility !== DocumentVisibility::PRIVATE) {
+            throw new \RuntimeException('documents.lifecycle.recovery_conflict');
+        }
+        $this->acknowledgeInTransaction($intent);
+    }
+
+    /** @internal Exact public projection only; same evidence contract as private deletion. */
+    public function completePublicProjectionDeletionInTransaction(DeletionIntent $intent): void
+    {
+        if (!$this->connection->isAutoCommit() || !$this->connection->isTransactionActive()) {
+            throw new \RuntimeException('documents.lifecycle.active_transaction');
+        }
+        if ($intent->visibility !== DocumentVisibility::PUBLIC
+            || !ImagePublicProjection::matchesPublicKey($intent->id,$intent->storageKey)) {
+            throw new \RuntimeException('documents.lifecycle.recovery_conflict');
+        }
+        $this->acknowledgeInTransaction($intent);
+    }
+
+    private function acknowledgeInTransaction(DeletionIntent $intent): void
+    {
+        if ($this->findDeletion($intent->id) != $intent) {
+            throw new \RuntimeException('documents.lifecycle.recovery_conflict');
+        }
+        $this->assertNoLiveDeletionTarget($intent);
+        $this->removeDeletionIntent($intent);
+    }
+
+    private function removeDeletionIntent(DeletionIntent $intent): void
+    {
         if (1 !== $this->connection->delete(self::DELETIONS, [
             'id' => $intent->id,
             'storage_identity' => $intent->storageIdentity,
