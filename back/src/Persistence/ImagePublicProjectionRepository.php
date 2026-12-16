@@ -37,6 +37,21 @@ final readonly class ImagePublicProjectionRepository
         });
     }
 
+    /**
+     * @internal Indexed lookup, including incomplete projections. No public
+     * access grant. Callers must inspect the exact state before using an ID.
+     */
+    public function projectionIdForSlot(\SymSvel\Module\Documents\Image\ImageGeneration $generation,string $slot): ?string
+    {
+        $canonical = ImagePublicProjection::canonicalSlot($generation,$slot);
+        $id = $this->connection->fetchOne(
+            'SELECT document_id FROM '.self::TABLE.' WHERE generation_id = ? AND slot = ?',[$generation->id,$canonical],
+        );
+        if ($id === false) return null;
+        self::assertId($id);
+        return $id;
+    }
+
     public function findPrepared(string $id): ?ImagePublicProjection
     {
         return $this->read($id,'prepared');

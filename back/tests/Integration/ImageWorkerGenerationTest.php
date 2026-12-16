@@ -519,6 +519,80 @@ final class ImageWorkerGenerationTest extends TestCase
         }
     }
 
+    public function testOriginalSizeSlotsShareOneDurablePublicProjection(): void
+    {
+        $connection = DatabaseFixture::connect();
+        try {
+            DatabaseFixture::migrate($connection);
+            $documents = new \SymSvel\Module\Documents\Persistence\DocumentRepository($connection);
+            $generations = new \SymSvel\Module\Documents\Persistence\ImageGenerationRepository($connection);
+            $projections = new \SymSvel\Module\Documents\Persistence\ImagePublicProjectionRepository($connection);
+            $storage = new \SymSvel\Module\Documents\Storage\LocalStorageOperator($this->root);
+            $service = new \SymSvel\Module\Documents\DocumentService(
+                $documents,$storage,new \SymSvel\Module\Documents\Storage\StorageUrlResolver('https://cdn.example.test/media'),
+            );
+            $source = $this->source();
+            try {
+                $original = $service->store($source->stream(),'private-name.png',
+                    \SymSvel\Module\Documents\DocumentVisibility::PRIVATE,new UploadPolicy(1048576,['image/png'=>'png']));
+            } finally { $source->close(); }
+            $client = new ImageWorkerClient($this->root,new ImageDecodeBudget(4_000_000,128*1024*1024),
+                new LinuxImageWorkerLimits(768*1024*1024,15,25,16*1024*1024),1048576,30,PHP_BINARY);
+            $encoder = new ImageGenerationService($documents,$storage,$client,new ImageGenerationWriter($documents,$generations,$storage));
+            $policy = new ImagePolicy(presets:array_fill_keys(ImagePolicy::PRESETS,['width'=>4000,'height'=>1000,'active'=>true]));
+            $receipt = $encoder->begin($original->id,$policy,self::REVISION,ImageUsage::Gallery);
+            $generation = $encoder->confirm($original->id,$policy,self::REVISION,ImageUsage::Gallery,$receipt,true);
+            self::assertSame([],$generation->outputs);
+            $publisher = new \SymSvel\Module\Documents\Image\ImagePublicProjectionService($documents,$generations,$projections,$storage);
+            $id = str_repeat('c',32);
+            $projection = $publisher->publishOriginalAuthorized($generation->id,$id,$encoder);
+            self::assertTrue($projection->reencodedOriginal);
+            self::assertSame('thumbnail',$projection->slot);
+            self::assertEquals($original,$projection->source);
+            self::assertEquals($projection,$projections->find($id));
+            foreach (ImagePolicy::PRESETS as $slot) {
+                self::assertSame($id,$projections->projectionIdForSlot($generation,$slot));
+            }
+            self::assertSame(2,(int)$connection->fetchOne('SELECT COUNT(*) FROM symsvel_documents'));
+            self::assertSame(1,count(glob($this->root.'/public/image-projections/*')));
+            self::assertSame('https://cdn.example.test/media/image-projections/'.$id.'.png',$service->publicUrl($id));
+            $raster = imagecreatefrompng($this->root.'/public/'.$projection->document->storageKey);
+            self::assertSame(3840,imagesx($raster));
+            self::assertSame(960,imagesy($raster));
+            $this->reject(fn ()=>$publisher->publishOriginalAuthorized($generation->id,str_repeat('d',32),$encoder),'documents.lifecycle.recovery_conflict');
+            self::assertSame($original->sha256,hash_file('sha256',$this->root.'/private/'.$original->storageKey));
+
+            $intent = $connection->transactional(fn ()=>$projections->requestWithdrawalInTransaction($projection));
+            $publisher->deleteWithdrawnBytes($intent);
+            $connection->transactional(fn ()=>$documents->completePublicProjectionDeletionInTransaction($intent));
+            self::assertSame(1,(int)$connection->fetchOne('SELECT COUNT(*) FROM symsvel_documents'));
+            self::assertSame([],glob($this->root.'/public/image-projections/*'));
+
+            // Simulate process interruption after reservation, before the
+            // temporary snapshot could be published. Never copy raw original.
+            $snapshot = $encoder->preparePublicOriginal($generation);
+            try {
+                $pending = \SymSvel\Module\Documents\Image\ImagePublicProjection::prepareReencodedOriginal($generation,str_repeat('e',32),$snapshot);
+                $projections->reserve($pending);
+                $this->reject(fn ()=>$publisher->publishAuthorized($pending->document->id),'documents.lifecycle.recovery_conflict');
+                self::assertEquals($pending,$projections->findPrepared($pending->document->id));
+                self::assertSame([],glob($this->root.'/public/image-projections/*'));
+                // Simulate publication link with the exact worker snapshot
+                // before metadata promotion, then adopt verified bytes.
+                $projections->claim($pending);
+                $storage->write(\SymSvel\Module\Documents\Storage\StorageSpace::PUBLIC,$pending->document->storageKey,$snapshot->stream());
+            } finally { $snapshot->close(); }
+            $recovery = new \SymSvel\Module\Documents\Recovery\ImagePublicProjectionRecovery($documents,$projections,
+                new \SymSvel\Module\Documents\Recovery\DocumentRecovery($documents,$storage));
+            $recovery->recoverAuthorizedCreation($pending->document->id);
+            self::assertEquals($pending,$projections->find($pending->document->id));
+            self::assertSame($original->sha256,hash_file('sha256',$this->root.'/private/'.$original->storageKey));
+            self::assertSame([],glob($this->root.'/system/documents-image-work-*'));
+        } finally {
+            DatabaseFixture::close($connection);
+        }
+    }
+
     public function testPublicOriginalWorkerReencodesOnceAndKeepsPrivateSource(): void
     {
         $client = new ImageWorkerClient($this->root,new ImageDecodeBudget(4_000_000,128*1024*1024),

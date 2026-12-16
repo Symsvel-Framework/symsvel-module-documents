@@ -158,3 +158,6 @@ EN: native public projection withdrawal staged without deleting private original
 
 FR : lorsqu'un format utilise les dimensions originales, une future publication pourra utiliser une représentation réencodée unique, sans copier directement le fichier privé. Le worker applique les mêmes limites techniques et la confirmation existante. Le raccordement au stockage public reste à livrer.
 EN: when a format uses original dimensions, future publication can use one re-encoded representation instead of copying the private source. Worker applies the same technical limits and retained confirmation. Public storage wiring remains to deliver.
+
+FR : les formats utilisant l'original partagent une seule représentation publique réencodée par génération. L'original privé reste intact et aucun fichier privé supplémentaire permanent n'est nécessaire. Le cycle de publication éditoriale reste à raccorder.
+EN: formats referring to original share one re-encoded public representation per generation. Private original remains intact with no permanent extra private file. Editorial publication lifecycle still requires wiring.

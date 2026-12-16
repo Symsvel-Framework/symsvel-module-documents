@@ -15,6 +15,7 @@ use SymSvel\Module\Documents\Recovery\RecoveryStatus;
 use SymSvel\Module\Documents\Storage\StorageOperatorInterface;
 use SymSvel\Module\Documents\Storage\StorageSpace;
 use SymSvel\Module\Documents\Upload\UploadPreparer;
+use SymSvel\Module\Documents\Upload\PreparedUpload;
 use SymSvel\Module\Documents\UploadPolicy;
 
 /**
@@ -55,6 +56,10 @@ final readonly class ImagePublicProjectionService
         $this->documents->assertIndependentWrite();
         $projection = $this->projections->findPrepared($id)
             ?? throw new \RuntimeException('documents.lifecycle.recovery_conflict');
+        // The raw original must NEVER enter this byte-copy path.
+        if ($projection->reencodedOriginal) {
+            throw new \RuntimeException('documents.lifecycle.recovery_conflict');
+        }
         $this->projections->claim($projection);
         $source = $projection->source;
         $stream = $this->storage->openRead(StorageSpace::PRIVATE,$source->storageKey);
@@ -65,20 +70,59 @@ final readonly class ImagePublicProjectionService
             fclose($stream);
         }
         try {
-            if ($prepared->size !== $source->size || $prepared->mimeType !== $source->mimeType
-                || !hash_equals($source->sha256,$prepared->sha256)) {
-                throw self::integrityFailure();
-            }
-            $written = $this->storage->write(StorageSpace::PUBLIC,$projection->document->storageKey,$prepared->stream());
-            if ($written->size !== $source->size || !hash_equals($source->sha256,$written->sha256)
-                || (new DocumentRecovery($this->documents,$this->storage))->inspectCreation($id) !== RecoveryStatus::VERIFIED) {
-                throw self::integrityFailure();
-            }
-            $this->projections->promoteVerified($projection);
-            return $projection;
+            return $this->publishSnapshot($projection,$prepared);
         } finally {
             $prepared->close();
         }
+    }
+
+    /**
+     * @internal Authorized one-shot original-size publication.
+     * Consumer retains the new opaque ID, committed authority and exclusive
+     * publication ownership BEFORE calling. No raw-copy fallback, no
+     * automatic retry or re-encoding of a retained incomplete attempt.
+     * Temporary snapshot is not a permanent additional private derivative.
+     */
+    public function publishOriginalAuthorized(
+        string $generationId,string $id,ImageGenerationService $encoder,?int $businessMaxBytes = null,
+    ): ImagePublicProjection {
+        $this->documents->assertIndependentWrite();
+        if (!preg_match('/\A[a-f0-9]{32}\z/D',$id)) {
+            throw new \InvalidArgumentException('documents.metadata.invalid');
+        }
+        $generation = $this->generations->find($generationId)
+            ?? throw new \RuntimeException('documents.lifecycle.not_found');
+        $slot = array_key_first($generation->plan->publicOriginalRepresentation($generation->confirmed)->variants);
+        if ($this->projections->projectionIdForSlot($generation,$slot) !== null
+            || $this->documents->find($id) !== null || $this->documents->findPending($id) !== null
+            || $this->documents->findDeletion($id) !== null) {
+            throw new \RuntimeException('documents.lifecycle.recovery_conflict');
+        }
+        $snapshot = $encoder->preparePublicOriginal($generation,$businessMaxBytes);
+        try {
+            $projection = ImagePublicProjection::prepareReencodedOriginal($generation,$id,$snapshot);
+            $this->projections->reserve($projection);
+            $this->projections->claim($projection);
+            return $this->publishSnapshot($projection,$snapshot);
+        } finally {
+            $snapshot->close();
+        }
+    }
+
+    private function publishSnapshot(ImagePublicProjection $projection,PreparedUpload $snapshot): ImagePublicProjection
+    {
+        $document = $projection->document;
+        if ($snapshot->size !== $document->size || $snapshot->mimeType !== $document->mimeType
+            || !hash_equals($document->sha256,$snapshot->sha256)) {
+            throw self::integrityFailure();
+        }
+        $written = $this->storage->write(StorageSpace::PUBLIC,$document->storageKey,$snapshot->stream());
+        if ($written->size !== $document->size || !hash_equals($document->sha256,$written->sha256)
+            || (new DocumentRecovery($this->documents,$this->storage))->inspectCreation($document->id) !== RecoveryStatus::VERIFIED) {
+            throw self::integrityFailure();
+        }
+        $this->projections->promoteVerified($projection);
+        return $projection;
     }
 
     /**
