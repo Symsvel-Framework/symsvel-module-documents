@@ -44,6 +44,13 @@ final readonly class ImagePublicProjection
         ));
     }
 
+    /** Exact namespace for the public deletion journal, never an arbitrary key. */
+    public static function matchesPublicKey(string $id,string $key): bool
+    {
+        return preg_match('/\A[a-f0-9]{32}\z/D',$id) === 1
+            && preg_match('~\Aimage-projections/'.$id.'\.(?:jpeg|png|webp|avif)\z~D',$key) === 1;
+    }
+
     private static function key(string $id,string $mime): string
     {
         // Public keys contain no source ID, private path, content title or

@@ -15,6 +15,9 @@ use SymSvel\Module\Documents\DocumentVisibility;
 use SymSvel\Module\Documents\Image\ImageGeneration;
 use SymSvel\Module\Documents\Image\ImageGenerationCreationException;
 use SymSvel\Module\Documents\Image\ImageGenerationWriter;
+use SymSvel\Module\Documents\Image\ImagePublicProjectionService;
+use SymSvel\Module\Documents\Persistence\ImagePublicProjectionRepository;
+use SymSvel\Module\Documents\Recovery\ImagePublicProjectionRecovery;
 use SymSvel\Module\Documents\Image\ImagePolicy;
 use SymSvel\Module\Documents\Image\ImageUsage;
 use SymSvel\Module\Documents\Persistence\DocumentRepository;
@@ -496,6 +499,98 @@ final class ImageGenerationWriterTest extends TestCase
                 $this->connection->transactional(fn ()=>$this->documents->completeDeletionIntentInTransaction($current));
             }
             self::assertSame([],$recovery->deletionIds());
+        } finally {
+            foreach ($outputs as $output) { $output->close(); }
+        }
+    }
+
+    public function testProjectionWithdrawalAndInterruptedPublicationPreserveNativeEvidence(): void
+    {
+        $outputs = $this->outputs();
+        try {
+            $generation = $this->generation($outputs);
+            $this->writer()->store($generation,$outputs);
+            $projections = new ImagePublicProjectionRepository($this->connection);
+            $publisher = new ImagePublicProjectionService($this->documents,$this->generations,$projections,$this->storage);
+            $native = new DocumentRecovery($this->documents,$this->storage);
+            $recovery = new ImagePublicProjectionRecovery($this->documents,$projections,$native);
+            $id = str_repeat('d',32);
+            $projection = $publisher->prepare($generation->id,'thumbnail',$id);
+            self::assertSame('prepared',$recovery->inspect($id)['state']);
+            self::assertSame(RecoveryStatus::NOT_VISIBLE,$recovery->inspect($id)['public']);
+            $this->expectConflict(fn ()=>$recovery->recoverAuthorizedCreation($id));
+
+            // Simulate process death after the public link and before
+            // metadata promotion, using byte-level fixtures.
+            $projections->claim($projection);
+            $this->expectConflict(fn ()=>$recovery->recoverAuthorizedCreation($id));
+            $this->storage->write(StorageSpace::PUBLIC,$projection->document->storageKey,$outputs['thumbnail']->stream());
+            self::assertSame('publishing',$recovery->inspect($id)['state']);
+            self::assertSame(RecoveryStatus::VERIFIED,$recovery->inspect($id)['public']);
+            $recovery->recoverAuthorizedCreation($id);
+            self::assertEquals($projection,$projections->find($id));
+            self::assertSame('ready',$recovery->inspect($id)['state']);
+
+            $this->connection->executeStatement('CREATE TABLE example_relation (document_id VARCHAR(32) NOT NULL, CONSTRAINT fk_example_document FOREIGN KEY (document_id) REFERENCES symsvel_documents(id) ON DELETE RESTRICT)');
+            $this->connection->insert('example_relation',['document_id'=>$id]);
+            try {
+                $this->connection->transactional(fn ()=>$projections->requestWithdrawalInTransaction($projection));
+                self::fail('Live public reference must protect projection.');
+            } catch (ForeignKeyConstraintViolationException) {
+                self::assertEquals($projection,$projections->find($id));
+                self::assertNull($this->documents->findDeletion($id));
+            }
+            $this->connection->beginTransaction();
+            try {
+                $this->connection->delete('example_relation',['document_id'=>$id]);
+                $projections->requestWithdrawalInTransaction($projection);
+                self::assertSame(RecoveryStatus::PRESENT,$recovery->inspectWithdrawal($id));
+            } finally { $this->connection->rollBack(); }
+            self::assertEquals($projection,$projections->find($id));
+            self::assertNull($this->documents->findDeletion($id));
+            $intent = $this->connection->transactional(function () use ($projections,$projection,$id): DeletionIntent {
+                $this->connection->delete('example_relation',['document_id'=>$id]);
+                return $projections->requestWithdrawalInTransaction($projection);
+            });
+            self::assertNull($projections->find($id));
+            self::assertSame(RecoveryStatus::PRESENT,$recovery->inspectWithdrawal($id));
+            $this->expectConflict(fn ()=>$publisher->prepare($generation->id,'thumbnail',$id));
+            $publisher->deleteWithdrawnBytes($intent);
+            self::assertSame(RecoveryStatus::NOT_VISIBLE,$recovery->inspectWithdrawal($id));
+            self::assertEquals($intent,$this->documents->findDeletion($id));
+            try {
+                $publisher->deleteWithdrawnBytes($intent);
+                self::fail('Missing public bytes must retain deletion evidence.');
+            } catch (DocumentDeletionException $error) {
+                self::assertSame('documents.lifecycle.deletion_incomplete',$error->getPrevious()->getMessage());
+            }
+            $this->connection->beginTransaction();
+            try {
+                $this->documents->completePublicProjectionDeletionInTransaction($intent);
+                self::assertNull($this->documents->findDeletion($id));
+            } finally { $this->connection->rollBack(); }
+            self::assertEquals($intent,$this->documents->findDeletion($id));
+            $this->connection->transactional(fn ()=>$this->documents->completePublicProjectionDeletionInTransaction($intent));
+            self::assertNull($this->documents->findDeletion($id));
+
+            // Republishing uses a fresh opaque ID. Abandonment of an
+            // unpublished preparation still creates a deletion intent.
+            $fresh = str_repeat('e',32);
+            $new = $publisher->prepare($generation->id,'thumbnail',$fresh);
+            self::assertNotSame($projection->document->storageKey,$new->document->storageKey);
+            $report = $recovery->inspectAbandonable($fresh);
+            $missing = $this->connection->transactional(fn ()=>$projections->requestIncompleteWithdrawalInTransaction($report['projection'],$report['state']));
+            self::assertSame(RecoveryStatus::NOT_VISIBLE,$recovery->inspectWithdrawal($fresh));
+            self::assertEquals($missing,$this->documents->findDeletion($fresh));
+            // Fixture independently verifies the exact path is absent.
+            self::assertFileDoesNotExist($this->root.'/public/'.$new->document->storageKey);
+            $this->connection->transactional(fn ()=>$this->documents->completePublicProjectionDeletionInTransaction($missing));
+            self::assertSame([],$native->deletionIds());
+            self::assertEquals($generation,$this->generations->find($generation->id));
+            self::assertSame(RecoveryStatus::VERIFIED,$native->inspectReady($this->original->id));
+            foreach ($generation->outputs as $output) {
+                self::assertSame(RecoveryStatus::VERIFIED,$native->inspectReady($output->id));
+            }
         } finally {
             foreach ($outputs as $output) { $output->close(); }
         }

@@ -492,6 +492,16 @@ final class ImageWorkerGenerationTest extends TestCase
             self::assertSame($original->sha256,hash_file('sha256',$this->root.'/private/'.$original->storageKey));
             $this->reject(fn ()=>$publisher->publishAuthorized($id),'documents.lifecycle.recovery_conflict');
 
+            // A withdrawn static rendition disappears from the origin;
+            // original and private generation remain available.
+            $intent = $connection->transactional(fn ()=>$projections->requestWithdrawalInTransaction($projection));
+            self::assertFileExists($this->root.'/public/'.$projection->document->storageKey);
+            $publisher->deleteWithdrawnBytes($intent);
+            $connection->transactional(fn ()=>$documents->completePublicProjectionDeletionInTransaction($intent));
+            self::assertFileDoesNotExist($this->root.'/public/'.$projection->document->storageKey);
+            self::assertEquals($generation,$generations->find($generation->id));
+            self::assertSame($projection->source->sha256,hash_file('sha256',$this->root.'/private/'.$projection->source->storageKey));
+
             // Corrupt a different private derivative. No public file may
             // appear even though the publication claim has been committed.
             $next = $publisher->prepare($generation->id,'list',str_repeat('f',32));

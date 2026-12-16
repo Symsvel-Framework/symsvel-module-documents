@@ -10,6 +10,7 @@ use Doctrine\DBAL\Types\Types;
 use SymSvel\Module\Documents\Document;
 use SymSvel\Module\Documents\DocumentVisibility;
 use SymSvel\Module\Documents\Recovery\DeletionIntent;
+use SymSvel\Module\Documents\Image\ImagePublicProjection;
 use SymSvel\Module\Documents\Storage\StoragePathResolver;
 
 /** @internal Metadata persistence only; no authorization or filesystem mutation. */
@@ -215,6 +216,16 @@ final class DocumentRepository
     public function requestOriginalDeletionInTransaction(Document $document): void
     {
         $this->requestDeletionForState($document,'ready');
+    }
+
+    /** @internal Projection owner has detached its exact link in this transaction. */
+    public function requestPublicProjectionDeletionInTransaction(Document $document,string $state): void
+    {
+        if ($document->visibility !== DocumentVisibility::PUBLIC
+            || !ImagePublicProjection::matchesPublicKey($document->id,$document->storageKey)) {
+            throw new \RuntimeException('documents.lifecycle.recovery_conflict');
+        }
+        $this->requestDeletionForState($document,$state);
     }
 
     private function requestDeletionForState(Document $document,string $state): void
@@ -427,7 +438,28 @@ final class DocumentRepository
         if (!$this->connection->isAutoCommit() || !$this->connection->isTransactionActive()) {
             throw new \RuntimeException('documents.lifecycle.active_transaction');
         }
-        if ($intent->visibility !== DocumentVisibility::PRIVATE || $this->findDeletion($intent->id) != $intent) {
+        if ($intent->visibility !== DocumentVisibility::PRIVATE) {
+            throw new \RuntimeException('documents.lifecycle.recovery_conflict');
+        }
+        $this->acknowledgeInTransaction($intent);
+    }
+
+    /** @internal Exact public projection only; same evidence contract as private deletion. */
+    public function completePublicProjectionDeletionInTransaction(DeletionIntent $intent): void
+    {
+        if (!$this->connection->isAutoCommit() || !$this->connection->isTransactionActive()) {
+            throw new \RuntimeException('documents.lifecycle.active_transaction');
+        }
+        if ($intent->visibility !== DocumentVisibility::PUBLIC
+            || !ImagePublicProjection::matchesPublicKey($intent->id,$intent->storageKey)) {
+            throw new \RuntimeException('documents.lifecycle.recovery_conflict');
+        }
+        $this->acknowledgeInTransaction($intent);
+    }
+
+    private function acknowledgeInTransaction(DeletionIntent $intent): void
+    {
+        if ($this->findDeletion($intent->id) != $intent) {
             throw new \RuntimeException('documents.lifecycle.recovery_conflict');
         }
         $this->assertNoLiveDeletionTarget($intent);

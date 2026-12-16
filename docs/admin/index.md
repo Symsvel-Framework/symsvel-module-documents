@@ -152,3 +152,6 @@ EN: technical image-processing limits are server configuration distinct from ROL
 
 FR : premier contrat interne de projection statique d'un dérivé, sans exposer l'original privé. Le raccordement métier, retrait et récupération restent nécessaires avant mise en service. Les représentations au format original devront être réencodées ; le CDN ne doit jamais exposer de clé privée.
 EN: first internal static derivative projection contract, without exposing private original. Business wiring, withdrawal and recovery remain before activation. Original-size representations must be re-encoded; CDN must never expose private keys.
+
+FR : retrait natif des projections publiques préparé sans effacer les originaux ou dérivés privés. Une republication doit utiliser une nouvelle URL. Les caches externes peuvent conserver des octets après retrait de l'origine. Le raccordement au cycle éditorial et la récupération via Tooling restent à livrer.
+EN: native public projection withdrawal staged without deleting private originals or variants. Republication requires a fresh URL. External caches may retain bytes after origin withdrawal. Editorial lifecycle wiring and Tooling recovery remain to deliver.

@@ -6,6 +6,7 @@ namespace SymSvel\Module\Documents\Persistence;
 
 use Doctrine\DBAL\Connection;
 use SymSvel\Module\Documents\Image\ImagePublicProjection;
+use SymSvel\Module\Documents\Recovery\DeletionIntent;
 
 /** @internal Metadata only; consumer owns authority and reference lifecycle. */
 final readonly class ImagePublicProjectionRepository
@@ -24,7 +25,8 @@ final readonly class ImagePublicProjectionRepository
     {
         $this->documents->assertIndependentWrite();
         $this->connection->transactional(function () use ($projection): void {
-            if ($this->generations->find($projection->generation->id) != $projection->generation) {
+            if ($this->generations->find($projection->generation->id) != $projection->generation
+                || $this->documents->findDeletion($projection->document->id) !== null) {
                 throw self::conflict();
             }
             $this->documents->reserveGenerationOutput($projection->document);
@@ -77,6 +79,49 @@ final readonly class ImagePublicProjectionRepository
                 'document_id'=>$projection->document->id,'state'=>'publishing',
             ]) !== 1) throw self::conflict();
         });
+    }
+
+    /**
+     * @internal Consumer owns the enclosing transaction and exclusive
+     * publication/withdrawal authority. Detach all business references
+     * first; propagate exceptions so FK conflicts roll back the whole unit.
+     * Retain the returned native intent in the same transaction.
+     * No filesystem mutation, no deletion of private source or generation.
+     */
+    public function requestWithdrawalInTransaction(ImagePublicProjection $projection): DeletionIntent
+    {
+        return $this->withdrawInTransaction($projection,'ready');
+    }
+
+    /**
+     * @internal Maintenance only, after inspection and explicit abandonment
+     * decision. Never interrupt a live publisher. Caller must ensure all
+     * writers quiesced, correct volume and exclusive access; same enclosing
+     * transaction and business correlation contract as ready withdrawal.
+     */
+    public function requestIncompleteWithdrawalInTransaction(ImagePublicProjection $projection,string $state): DeletionIntent
+    {
+        if (!in_array($state,['prepared','publishing'],true)) throw self::conflict();
+        return $this->withdrawInTransaction($projection,$state);
+    }
+
+    private function withdrawInTransaction(ImagePublicProjection $projection,string $state): DeletionIntent
+    {
+        if (!$this->connection->isAutoCommit() || !$this->connection->isTransactionActive()) {
+            throw new \RuntimeException('documents.lifecycle.active_transaction');
+        }
+        $id = $projection->document->id;
+        if ($this->read($id,$state) != $projection
+            || $this->connection->delete(self::TABLE,[
+                'document_id'=>$id,'generation_id'=>$projection->generation->id,
+                'slot'=>$projection->slot,'state'=>$state,
+            ]) !== 1) {
+            throw self::conflict();
+        }
+        $this->documents->requestPublicProjectionDeletionInTransaction(
+            $projection->document,$state === 'ready' ? 'ready' : 'pending',
+        );
+        return $this->documents->findDeletion($id) ?? throw self::conflict();
     }
 
     /** @return list<string> */

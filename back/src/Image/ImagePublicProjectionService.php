@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace SymSvel\Module\Documents\Image;
 
+use SymSvel\Module\Documents\DocumentVisibility;
+use SymSvel\Module\Documents\DocumentDeletionException;
+use SymSvel\Module\Documents\Recovery\DeletionIntent;
 use SymSvel\Module\Documents\Persistence\DocumentRepository;
 use SymSvel\Module\Documents\Persistence\ImageGenerationRepository;
 use SymSvel\Module\Documents\Persistence\ImagePublicProjectionRepository;
@@ -75,6 +78,31 @@ final readonly class ImagePublicProjectionService
             return $projection;
         } finally {
             $prepared->close();
+        }
+    }
+
+    /**
+     * @internal Delete only the exact committed public projection intent,
+     * after the consumer has withdrawn its last authorized destination.
+     * Exclusive ownership across the operation remains mandatory.
+     * Leave journal acknowledgement to the consumer's next transaction.
+     * Missing bytes are an ambiguous failure, never online success.
+     */
+    public function deleteWithdrawnBytes(DeletionIntent $intent): void
+    {
+        $this->documents->assertIndependentWrite();
+        try {
+            if ($intent->visibility !== DocumentVisibility::PUBLIC
+                || !ImagePublicProjection::matchesPublicKey($intent->id,$intent->storageKey)
+                || $this->documents->findDeletion($intent->id) != $intent) {
+                throw new \RuntimeException('documents.lifecycle.recovery_conflict');
+            }
+            $this->documents->assertNoLiveDeletionTarget($intent);
+            if (!$this->storage->delete(StorageSpace::PUBLIC,$intent->storageKey)) {
+                throw new \RuntimeException('documents.lifecycle.deletion_incomplete');
+            }
+        } catch (\Throwable $error) {
+            throw new DocumentDeletionException($intent->id,$error);
         }
     }
 
