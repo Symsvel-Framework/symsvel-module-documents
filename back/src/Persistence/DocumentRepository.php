@@ -53,7 +53,8 @@ final class DocumentRepository
     {
         $this->assertIndependentWrite();
         if (false !== $this->connection->fetchOne(
-            'SELECT generation_id FROM symsvel_image_generation_slots WHERE document_id = ?', [$id],
+            'SELECT document_id FROM symsvel_image_generation_slots WHERE document_id = ?
+             UNION ALL SELECT document_id FROM symsvel_image_public_projections WHERE document_id = ?', [$id,$id],
         )) {
             throw new \RuntimeException('documents.lifecycle.recovery_conflict');
         }
@@ -74,6 +75,23 @@ final class DocumentRepository
             || 1 !== $this->connection->update(self::TABLE, ['state'=>'ready'], [
                 'id'=>$document->id,'state'=>'pending','storage_identity'=>$document->storageIdentity(),
             ])) {
+            throw new \RuntimeException('documents.lifecycle.incomplete');
+        }
+    }
+
+    /** @internal Atomic promotion of the owning public projection. */
+    public function markPublicProjectionReady(Document $document): void
+    {
+        if (!$this->connection->isAutoCommit() || !$this->connection->isTransactionActive()) {
+            throw new \RuntimeException('documents.lifecycle.active_transaction');
+        }
+        if ($document->visibility !== DocumentVisibility::PUBLIC
+            || $this->connection->fetchOne(
+                'SELECT state FROM symsvel_image_public_projections WHERE document_id = ?',[$document->id],
+            ) !== 'publishing' || $this->findPending($document->id) != $document
+            || $this->connection->update(self::TABLE,['state'=>'ready'],[
+                'id'=>$document->id,'state'=>'pending','storage_identity'=>$document->storageIdentity(),
+            ]) !== 1) {
             throw new \RuntimeException('documents.lifecycle.incomplete');
         }
     }
@@ -247,6 +265,17 @@ final class DocumentRepository
         return $owner;
     }
 
+    /** @internal Route pending projection evidence through its owning service. */
+    public function isPublicProjection(string $id): bool
+    {
+        if (!preg_match('/\A[a-f0-9]{32}\z/D',$id)) {
+            throw new \InvalidArgumentException('documents.metadata.invalid');
+        }
+        return $this->connection->fetchOne(
+            'SELECT document_id FROM symsvel_image_public_projections WHERE document_id = ?',[$id],
+        ) !== false;
+    }
+
     /** @return list<string> */
     public function pendingIds(int $limit = 100, ?string $after = null): array
     {
@@ -361,7 +390,7 @@ final class DocumentRepository
     public function discardPending(Document $document): void
     {
         $this->assertIndependentWrite();
-        if ($this->generationIdForOutput($document->id) !== null) {
+        if ($this->generationIdForOutput($document->id) !== null || $this->isPublicProjection($document->id)) {
             throw new \RuntimeException('documents.lifecycle.recovery_conflict');
         }
         if (1 !== $this->connection->delete(self::TABLE, [

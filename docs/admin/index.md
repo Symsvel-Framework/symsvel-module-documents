@@ -149,3 +149,6 @@ EN: grouped deletion can acknowledge each native intent atomically with business
 
 FR : les limites techniques du traitement d'images sont une configuration serveur distincte des tailles éditoriales ROLE_DEV. Aucun plafond de production implicite ; les huit variables documentées côté développeur devront être qualifiées sur l'hôte réel avant activation. Les dérivés ne servent jamais d'originaux. Aucun nouvel endpoint d'import dans ce lot.
 EN: technical image-processing limits are server configuration distinct from ROLE_DEV editorial sizes. No implicit production ceiling; the eight variables in developer documentation require actual host qualification before activation. Derivatives never serve as originals. No new upload endpoint in this lot.
+
+FR : premier contrat interne de projection statique d'un dérivé, sans exposer l'original privé. Le raccordement métier, retrait et récupération restent nécessaires avant mise en service. Les représentations au format original devront être réencodées ; le CDN ne doit jamais exposer de clé privée.
+EN: first internal static derivative projection contract, without exposing private original. Business wiring, withdrawal and recovery remain before activation. Original-size representations must be re-encoded; CDN must never expose private keys.

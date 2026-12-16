@@ -26,7 +26,7 @@ if (array_keys($recipe['manifests'] ?? []) !== [$package]
 echo "Documents bundle and dedicated routes Flex recipe qualified.\n";
 
 $manifest = json_decode((string) file_get_contents($root.'/module.json'), true, 32, JSON_THROW_ON_ERROR);
-$expectedTables = ['symsvel_documents', 'symsvel_document_deletions', 'symsvel_image_generations', 'symsvel_image_generation_slots'];
+$expectedTables = ['symsvel_documents', 'symsvel_document_deletions', 'symsvel_image_generations', 'symsvel_image_generation_slots', 'symsvel_image_public_projections'];
 if ($manifest['tables'] !== $expectedTables || ($manifest['manualTables'] ?? null) !== $expectedTables) {
     throw new RuntimeException('Documents DBAL tables must remain owned and excluded from ORM generation.');
 }

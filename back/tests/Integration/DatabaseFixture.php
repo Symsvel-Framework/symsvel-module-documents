@@ -82,7 +82,7 @@ final class DatabaseFixture
             if ($schema->tablesExist(['example_relation'])) {
                 $schema->dropTable('example_relation');
             }
-            foreach (['symsvel_image_generation_slots', 'symsvel_image_generations', 'symsvel_document_deletions', 'symsvel_documents'] as $table) {
+            foreach (['symsvel_image_public_projections', 'symsvel_image_generation_slots', 'symsvel_image_generations', 'symsvel_document_deletions', 'symsvel_documents'] as $table) {
                 if ($schema->tablesExist([$table])) {
                     $schema->dropTable($table);
                 }

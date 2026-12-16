@@ -112,7 +112,8 @@ final class DocumentRepositoryTest extends TestCase
         self::assertTrue($schema->hasTable('symsvel_image_generations'));
         self::assertTrue($schema->hasTable('symsvel_image_generation_slots'));
         self::assertTrue($schema->getTable('symsvel_image_generations')->hasColumn('image_usage'));
-        foreach (['symsvel_image_generations','symsvel_image_generation_slots'] as $name) {
+        self::assertTrue($schema->hasTable('symsvel_image_public_projections'));
+        foreach (['symsvel_image_generations','symsvel_image_generation_slots','symsvel_image_public_projections'] as $name) {
             foreach ($schema->getTable($name)->getColumns() as $column) {
                 self::assertFalse(
                     $platform->getReservedKeywordsList()->isKeyword($column->getName()),

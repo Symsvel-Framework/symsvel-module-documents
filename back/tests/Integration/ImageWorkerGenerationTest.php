@@ -437,6 +437,78 @@ final class ImageWorkerGenerationTest extends TestCase
         self::assertSame([],glob($this->root.'/system/documents-image-work-*'));
     }
 
+    public function testStaticProjectionPublishesOnlyExactGeneratedBytesAfterExplicitClaim(): void
+    {
+        $connection = DatabaseFixture::connect();
+        try {
+            DatabaseFixture::migrate($connection);
+            $documents = new \SymSvel\Module\Documents\Persistence\DocumentRepository($connection);
+            $generations = new \SymSvel\Module\Documents\Persistence\ImageGenerationRepository($connection);
+            $projections = new \SymSvel\Module\Documents\Persistence\ImagePublicProjectionRepository($connection);
+            $storage = new \SymSvel\Module\Documents\Storage\LocalStorageOperator($this->root);
+            $documentService = new \SymSvel\Module\Documents\DocumentService(
+                $documents,$storage,new \SymSvel\Module\Documents\Storage\StorageUrlResolver('https://cdn.example.test/media'),
+            );
+            $source = $this->source();
+            try {
+                $original = $documentService->store($source->stream(),'private-name.png',
+                    \SymSvel\Module\Documents\DocumentVisibility::PRIVATE,new UploadPolicy(1048576,['image/png'=>'png']));
+            } finally { $source->close(); }
+            $client = new ImageWorkerClient($this->root,new ImageDecodeBudget(4_000_000,128*1024*1024),
+                new LinuxImageWorkerLimits(768*1024*1024,15,25,16*1024*1024),1048576,30,PHP_BINARY);
+            $service = new ImageGenerationService($documents,$storage,$client,new ImageGenerationWriter($documents,$generations,$storage));
+            $policy = new ImagePolicy();
+            $warning = $service->begin($original->id,$policy,self::REVISION,ImageUsage::Gallery);
+            $generation = $service->confirm($original->id,$policy,self::REVISION,ImageUsage::Gallery,$warning,true);
+            $publisher = new \SymSvel\Module\Documents\Image\ImagePublicProjectionService($documents,$generations,$projections,$storage);
+            $id = str_repeat('e',32);
+            try {
+                $publisher->prepare($generation->id,'modal',str_repeat('f',32));
+                self::fail('Original reference must not be copied publicly.');
+            } catch (\InvalidArgumentException $error) {
+                self::assertSame('documents.metadata.invalid',$error->getMessage());
+            }
+            $projection = $publisher->prepare($generation->id,'thumbnail',$id);
+            self::assertEquals($projection,$projections->findPrepared($id));
+            self::assertNull($documents->find($id));
+            self::assertSame([$id],$projections->incompleteIds());
+            self::assertSame([],glob($this->root.'/public/*'));
+            self::assertSame('image-projections/'.$id.'.png',$projection->document->storageKey);
+            $this->reject(fn ()=>$documents->markReady($id),'documents.lifecycle.recovery_conflict');
+            $this->reject(fn ()=>$documents->discardPending($projection->document),'documents.lifecycle.recovery_conflict');
+            try {
+                $generations->retireReady($generation);
+                self::fail('Projection must protect its source generation.');
+            } catch (\Doctrine\DBAL\Exception\ForeignKeyConstraintViolationException) {
+                self::assertEquals($generation,$generations->find($generation->id));
+            }
+            // In production the consumer must first establish committed
+            // publication authority and hold exclusive publication ownership.
+            self::assertEquals($projection,$publisher->publishAuthorized($id));
+            self::assertEquals($projection,$projections->find($id));
+            self::assertSame([], $projections->incompleteIds());
+            self::assertSame('https://cdn.example.test/media/image-projections/'.$id.'.png',$documentService->publicUrl($id));
+            self::assertSame($projection->source->sha256,hash_file('sha256',$this->root.'/public/'.$projection->document->storageKey));
+            self::assertSame($original->sha256,hash_file('sha256',$this->root.'/private/'.$original->storageKey));
+            $this->reject(fn ()=>$publisher->publishAuthorized($id),'documents.lifecycle.recovery_conflict');
+
+            // Corrupt a different private derivative. No public file may
+            // appear even though the publication claim has been committed.
+            $next = $publisher->prepare($generation->id,'list',str_repeat('f',32));
+            $path = $this->root.'/private/'.$next->source->storageKey;
+            $bytes = file_get_contents($path);
+            $bytes[strlen($bytes)-1] = chr(ord($bytes[strlen($bytes)-1]) ^ 1);
+            file_put_contents($path,$bytes);
+            $this->reject(fn ()=>$publisher->publishAuthorized($next->document->id),'documents.lifecycle.integrity');
+            self::assertEquals($next,$projections->findPublishing($next->document->id));
+            self::assertNull($documents->find($next->document->id));
+            self::assertFileDoesNotExist($this->root.'/public/'.$next->document->storageKey);
+            $this->reject(fn ()=>$publisher->publishAuthorized($next->document->id),'documents.lifecycle.recovery_conflict');
+        } finally {
+            DatabaseFixture::close($connection);
+        }
+    }
+
     private function source(): PreparedUpload
     {
         $image = imagecreatetruecolor(3840,960);

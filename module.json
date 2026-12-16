@@ -9,7 +9,8 @@
         "symsvel_documents",
         "symsvel_document_deletions",
         "symsvel_image_generations",
-        "symsvel_image_generation_slots"
+        "symsvel_image_generation_slots",
+        "symsvel_image_public_projections"
     ],
     "components": {
         "back": "back",
@@ -27,6 +28,7 @@
         "symsvel_documents",
         "symsvel_document_deletions",
         "symsvel_image_generations",
-        "symsvel_image_generation_slots"
+        "symsvel_image_generation_slots",
+        "symsvel_image_public_projections"
     ]
 }
