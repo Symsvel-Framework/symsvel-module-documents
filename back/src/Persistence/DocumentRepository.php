@@ -192,6 +192,9 @@ final class DocumentRepository
                 return null;
             }
 
+            if (ImagePublicProjection::matchesPublicKey($document->id,$document->storageKey)) {
+                throw new \RuntimeException('documents.lifecycle.recovery_conflict');
+            }
             $this->recordDeletionIntent($document);
 
             if (1 !== $this->connection->delete(self::TABLE, ['id' => $id, 'state' => 'ready'])) {
@@ -423,6 +426,9 @@ final class DocumentRepository
     public function completeDeletionIntent(DeletionIntent $intent): void
     {
         $this->assertIndependentWrite();
+        if (ImagePublicProjection::matchesPublicKey($intent->id,$intent->storageKey)) {
+            throw new \RuntimeException('documents.lifecycle.recovery_conflict');
+        }
         $this->removeDeletionIntent($intent);
     }
 

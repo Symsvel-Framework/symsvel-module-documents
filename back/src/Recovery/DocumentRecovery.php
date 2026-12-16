@@ -6,6 +6,7 @@ namespace SymSvel\Module\Documents\Recovery;
 
 use SymSvel\Module\Documents\Document;
 use SymSvel\Module\Documents\DocumentVisibility;
+use SymSvel\Module\Documents\Image\ImagePublicProjection;
 use SymSvel\Module\Documents\Persistence\DocumentRepository;
 use SymSvel\Module\Documents\Storage\StorageOperatorInterface;
 use SymSvel\Module\Documents\Storage\StorageSpace;
@@ -137,6 +138,12 @@ final class DocumentRecovery
     {
         $intent = $this->repository->findDeletion($id)
             ?? throw new \RuntimeException('documents.lifecycle.recovery_conflict');
+        // A public projection retains a consumer-owned withdrawal journal.
+        // Refuse BEFORE any physical operation, not after a restrictive FK
+        // rejects generic acknowledgement.
+        if (ImagePublicProjection::matchesPublicKey($intent->id,$intent->storageKey)) {
+            throw new \RuntimeException('documents.lifecycle.recovery_conflict');
+        }
         $this->repository->assertNoLiveDeletionTarget($intent);
 
         return $intent;
