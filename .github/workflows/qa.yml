@@ -48,7 +48,7 @@ jobs:
         if: matrix.scope == 'bo'
         with:
           repository: Symsvel-Framework/symsvel-module-settings
-          ref: c69ae4812ad52b71fba66089197ed29edd58f490
+          ref: 982c4d41e69631435c72f54674bbed278652b6ec
           path: settings
       - uses: actions/setup-node@v4
         with:

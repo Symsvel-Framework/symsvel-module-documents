@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace SymSvel\Module\Documents\Tests\Integration;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use SymSvel\Module\Documents\Image\GdCapabilities;
 use SymSvel\Module\Documents\Image\ImagePreflight;
 use SymSvel\Module\Documents\Image\ImageDecodeBudget;
 use SymSvel\Module\Documents\Image\ImageWorkerRejected;
@@ -679,6 +681,146 @@ final class ImageWorkerGenerationTest extends TestCase
         self::assertSame([],glob($this->root.'/public/*'));
         self::assertSame([],glob($this->root.'/private/*'));
         self::assertSame([],glob($this->root.'/system/documents-image-work-*'));
+    }
+
+    public static function privateMetadataCases(): iterable
+    {
+        yield 'GIF comment' => ['gif', 'comment', true];
+        yield 'PNG timestamp' => ['png', 'time', true];
+        yield 'PNG text' => ['png', 'text', false];
+        yield 'WebP XMP' => ['webp', 'xmp', false];
+        yield 'AVIF free box' => ['avif', 'free', true];
+        yield 'AVIF UUID box' => ['avif', 'uuid', false];
+    }
+
+    #[DataProvider('privateMetadataCases')]
+    public function testRealWorkerDiscardsAdmittedMetadataOrRefusesUnqualifiedContainers(
+        string $codec, string $kind, bool $admitted,
+    ): void {
+        $mime = 'image/'.$codec;
+        $capability = (new GdCapabilities())->inventory()[$mime];
+        if (!$capability['decode'] || !$capability['encode']) {
+            if ($codec !== 'avif' && getenv('SYMSVEL_DOCUMENTS_QUALIFY_GD') === '1') {
+                self::fail('Required GD codec missing.');
+            }
+            self::markTestSkipped('GD codec unavailable.');
+        }
+
+        $image = $codec === 'gif' ? imagecreate(64,32) : imagecreatetruecolor(64,32);
+        self::assertInstanceOf(\GdImage::class,$image);
+        imagefill($image,0,0,imagecolorallocate($image,40,100,200));
+        $stream = tmpfile();
+        self::assertIsResource($stream);
+        try {
+            $encoder = 'image'.$codec;
+            self::assertTrue($encoder($image,$stream));
+            rewind($stream);
+            $encoded = stream_get_contents($stream);
+            self::assertIsString($encoded);
+            $marker = 'private-metadata-'.bin2hex(random_bytes(8));
+            // Use only conforming container framing. No metadata-parser
+            // bypass, no arbitrary append outside a declared container.
+            if ($codec === 'gif') {
+                self::assertSame("\x3B",substr($encoded,-1));
+                $encoded = substr($encoded,0,-1)."\x21\xFE".chr(strlen($marker)).$marker."\0\x3B";
+            } elseif ($codec === 'png') {
+                self::assertSame('IEND',substr($encoded,-8,4));
+                if ($kind === 'time') {
+                    // A valid tIME timestamp, deliberately distinct from
+                    // the current encode time. Check the complete chunk.
+                    $payload = pack('nCCCCC',1997,9,23,11,42,17);
+                    $chunk = 'tIME'.$payload;
+                    $marker = pack('N',strlen($payload)).$chunk.hash('crc32b',$chunk,true);
+                    $encoded = substr($encoded,0,-12).$marker.substr($encoded,-12);
+                } else {
+                    $payload = "Comment\0".$marker;
+                    $chunk = 'tEXt'.$payload;
+                    $encoded = substr($encoded,0,-12).pack('N',strlen($payload)).$chunk
+                        .hash('crc32b',$chunk,true).substr($encoded,-12);
+                }
+            } elseif ($codec === 'webp') {
+                self::assertSame('RIFF',substr($encoded,0,4));
+                self::assertSame('WEBP',substr($encoded,8,4));
+                $chunks = substr($encoded,12);
+                if (substr($chunks,0,4) === 'VP8X') {
+                    self::assertSame(10,unpack('V',substr($chunks,4,4))[1]);
+                    $chunks[8] = chr(ord($chunks[8]) | 0x04); // XMP-present flag
+                } else {
+                    // Extended header, opaque 64x32 canvas, XMP-present flag.
+                    $chunks = 'VP8X'.pack('V',10)."\x04\0\0\0\x3F\0\0\x1F\0\0".$chunks;
+                }
+                $xmp = '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+                    .'<rdf:Description xmlns:dc="http://purl.org/dc/elements/1.1/" dc:description="'.$marker.'"/>'
+                    .'</rdf:RDF></x:xmpmeta>';
+                $chunks .= 'XMP '.pack('V',strlen($xmp)).$xmp.(strlen($xmp) % 2 ? "\0" : '');
+                $encoded = 'RIFF'.pack('V',4+strlen($chunks)).'WEBP'.$chunks;
+            } else {
+                // Appending a sized box preserves every existing item extent.
+                // A free box is neutral; a private UUID box is unqualified.
+                $payload = $kind === 'free' ? $marker : random_bytes(16).$marker;
+                $encoded .= pack('N',8+strlen($payload)).$kind.$payload;
+            }
+            self::assertStringContainsString($marker,$encoded);
+            self::assertTrue(ftruncate($stream,0));
+            rewind($stream);
+            self::assertSame(strlen($encoded),fwrite($stream,$encoded));
+            rewind($stream);
+            $source = (new UploadPreparer())->prepareStream($stream,'private.'.$codec,new UploadPolicy(1048576,[$mime=>$codec]));
+        } finally { fclose($stream); }
+
+        $client = new ImageWorkerClient($this->root,new ImageDecodeBudget(4_000_000,128*1024*1024),
+            new LinuxImageWorkerLimits(768*1024*1024,15,25,16*1024*1024),1048576,30,PHP_BINARY);
+        try {
+            if ($admitted) {
+                $policy = new ImagePolicy(coverMaxWidth:32);
+                $report = $client->preflight($source,$policy,self::REVISION,ImageUsage::Cover);
+                $variants = $client->generate($source,$policy,self::REVISION,ImageUsage::Cover,$report,false);
+                try {
+                    self::assertSame(['cover'],array_keys($variants));
+                    $this->assertPrivateMetadataAbsent($variants['cover'],$codec,$marker,32,16);
+                } finally {
+                    foreach ($variants as $variant) { $variant->close(); }
+                }
+                $original = $client->encodePublicOriginal($source,new ImagePolicy(),self::REVISION,ImageUsage::Cover,64,32,false);
+                try {
+                    $this->assertPrivateMetadataAbsent($original,$codec,$marker,64,32);
+                    self::assertNotSame($source->sha256,$original->sha256);
+                } finally { $original->close(); }
+            } else {
+                // Refuse ambiguous orientation both at admission and when
+                // re-encoding a historically retained original-size plan.
+                foreach ([
+                    fn () => $client->preflight($source,new ImagePolicy(),self::REVISION,ImageUsage::Cover),
+                    fn () => $client->encodePublicOriginal($source,new ImagePolicy(),self::REVISION,ImageUsage::Cover,64,32,false),
+                ] as $attempt) {
+                    try {
+                        $unexpected = $attempt();
+                        if ($unexpected instanceof PreparedUpload) { $unexpected->close(); }
+                        self::fail('Unqualified metadata must not produce an output.');
+                    } catch (ImageWorkerRejected $error) {
+                        self::assertSame(ImageWorkerRejection::Orientation,$error->reason);
+                    }
+                }
+            }
+            self::assertSame($encoded,stream_get_contents($source->stream()));
+            self::assertSame(hash('sha256',$encoded),$source->sha256);
+            self::assertSame([],glob($this->root.'/public/*'));
+            self::assertSame([],glob($this->root.'/private/*'));
+            self::assertSame([],glob($this->root.'/system/documents-image-work-*'));
+        } finally { $source->close(); }
+    }
+
+    private function assertPrivateMetadataAbsent(PreparedUpload $output,string $codec,string $marker,int $width,int $height): void
+    {
+        $bytes = stream_get_contents($output->stream());
+        self::assertIsString($bytes);
+        self::assertStringNotContainsString($marker,$bytes);
+        self::assertSame('image/'.($codec === 'gif' ? 'png' : $codec),$output->mimeType);
+        self::assertSame($output->sha256,hash('sha256',$bytes));
+        $image = imagecreatefromstring($bytes);
+        self::assertInstanceOf(\GdImage::class,$image);
+        self::assertSame($width,imagesx($image));
+        self::assertSame($height,imagesy($image));
     }
 
     private function source(): PreparedUpload
