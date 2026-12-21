@@ -10,6 +10,12 @@ use Symfony\Component\HttpKernel\Bundle\AbstractBundle;
 use SymSvel\Module\Documents\Http\DocumentResponseFactory;
 use SymSvel\Module\Documents\Http\DocumentErrorTranslator;
 use SymSvel\Module\Documents\Persistence\DocumentRepository;
+use SymSvel\Module\Documents\Persistence\ImageGenerationRepository;
+use SymSvel\Module\Documents\Image\ImageGenerationService;
+use SymSvel\Module\Documents\Image\ImageGenerationWriter;
+use SymSvel\Module\Documents\Image\ImageWorkerClient;
+use SymSvel\Module\Documents\Image\ImageWorkerClientFactory;
+use SymSvel\Module\Documents\Recovery\ImageGenerationRecovery;
 use SymSvel\Module\Documents\Recovery\DocumentRecovery;
 use SymSvel\Module\Documents\Storage\LocalStorageOperator;
 use SymSvel\Module\Documents\Storage\StorageOperatorInterface;
@@ -47,5 +53,29 @@ final class DocumentsBundle extends AbstractBundle
         $builder->register(DocumentResponseFactory::class)->setAutowired(true);
         $builder->register(DocumentErrorTranslator::class)->setAutowired(true);
         $builder->register(DocumentRecovery::class)->setAutowired(true);
+
+        // These private services are resolved only by a consumer that
+        // explicitly needs image processing. No worker starts at boot.
+        // Empty defaults deliberately make missing limits fail closed on use.
+        $limits = [];
+        foreach (ImageWorkerClientFactory::ENVIRONMENT as $key=>$name) {
+            if (!$builder->hasParameter('env('.$name.')')) {
+                $builder->setParameter('env('.$name.')','');
+            }
+            $limits[$key] = '%env('.$name.')%';
+        }
+        $builder->register(ImageWorkerClient::class)
+            ->setFactory([ImageWorkerClientFactory::class,'create'])
+            ->setArguments(['%env(STORAGE_ROOT)%',$limits]);
+        $builder->register(ImageGenerationRepository::class)->setAutowired(true);
+        $builder->register(ImageGenerationWriter::class)->setAutowired(true);
+        $builder->register(ImageGenerationService::class)->setAutowired(true);
+        $builder->register(ImageGenerationRecovery::class)->setAutowired(true);
+
+        $builder->register(\SymSvel\Module\Documents\Image\Settings\ImagePolicyDefinitionProvider::class)
+            ->addTag('symsvel.settings.definition_provider');
+        $builder->register(\SymSvel\Module\Documents\Image\Settings\ImagePolicySettings::class)->setAutowired(true);
+        $builder->register(\SymSvel\Module\Documents\Controller\BoImagePolicyController::class)->setAutowired(true)
+            ->addTag('controller.service_arguments');
     }
 }

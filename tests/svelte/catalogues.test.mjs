@@ -8,11 +8,14 @@ function catalogue(scope, language) {
 }
 
 test('all owned dictionaries are strict JSON with matching nonempty FR and EN keys', () => {
-  const reference = Object.keys(catalogue('bo', 'en')).sort();
+  const reference = Object.keys(catalogue('app', 'en')).sort();
+  const boReference = Object.keys(catalogue('bo', 'en')).sort();
+  assert.deepEqual(boReference.filter(key => !key.startsWith('policy')), reference);
+  assert.ok(boReference.some(key => key.startsWith('policy')));
   for (const scope of ['bo', 'app', 'front']) {
     for (const locale of ['fr', 'en']) {
       const messages = catalogue(scope, locale);
-      assert.deepEqual(Object.keys(messages).sort(), reference);
+      assert.deepEqual(Object.keys(messages).sort(), scope === 'bo' ? boReference : reference);
       for (const text of Object.values(messages)) assert.ok(typeof text === 'string' && text.trim());
     }
   }
