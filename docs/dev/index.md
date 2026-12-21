@@ -400,3 +400,6 @@ EN: the actual Linux worker test now covers a GIF comment (PNG conversion), a PN
 FR : la qualification Documents épingle désormais le même candidat Settings `982c4d41` que Languages et Contents (contrat de participation synchrone et signalement d'écriture validée incomplète). Le pin temporaire n'est pas une contrainte de release.
 
 EN: Documents qualification now pins the same Settings candidate `982c4d41` as Languages and Contents (synchronous participation and committed-incomplete reporting contract). The temporary pin is not a release constraint.
+
+FR — Intégration de développement après Settings #11. Composer suit désormais la branche dev de Settings (dev-dev). Pour une version stable, utiliser la contrainte de version publiée correspondante.
+EN — Development integration after Settings #11. Composer now tracks the Settings dev branch (dev-dev). For a stable build use the corresponding published version constraint.
