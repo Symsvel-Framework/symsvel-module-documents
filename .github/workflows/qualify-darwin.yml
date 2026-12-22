@@ -1,0 +1,22 @@
+name: Darwin VM
+on: [push]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-15
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          coverage: none
+      - run: |
+          php -d memory_limit=-1 back/tests/Fixtures/darwin-memory.php
+          if php -d memory_limit=-1 back/tests/Fixtures/darwin-memory.php overflow > trace 2>&1; then cat trace; exit 1; fi
+          cat trace
+          grep -q '^READY=' trace
+          grep -Ei 'Out of memory|Cannot allocate memory' trace
