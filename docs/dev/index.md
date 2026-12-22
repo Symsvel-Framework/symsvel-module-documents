@@ -421,3 +421,9 @@ EN — Darwin recovery keeps the lock, identity checks and explicit removal of v
 
 FR — La CI Darwin vérifie les dépassements CPU, durée et taille de fichier et la reprise du verrou. Le test d’environnement accepte uniquement la métadonnée numérique __CF_USER_TEXT_ENCODING que CoreFoundation peut recréer en plus de LC_ALL et TZ.
 EN — Darwin CI checks CPU, wall-time and file-size overruns and lock reacquisition. The environment test accepts only the numeric __CF_USER_TEXT_ENCODING metadata that CoreFoundation may recreate alongside LC_ALL and TZ.
+
+## Windows Job Objects
+
+FR — Sonde de CI uniquement, sans média, fichier utilisateur ni activation du worker. Un processus PHP attend le signal du superviseur avant les allocations. Le test vérifie les limites relues, une allocation normale puis une allocation excessive, le temps CPU et la fin du processus à la fermeture du dernier handle. Ni les ACL de stockage ni la limite de taille par fichier ne sont qualifiées par cette sonde.
+
+EN — CI probe only, without media, user files or worker activation. A PHP process waits for the supervisor before allocation. The test verifies limit readback, normal and excessive allocation, CPU time and termination on last handle close. This probe does not qualify storage ACLs or per-file size enforcement.

@@ -209,3 +209,8 @@ jobs:
             php "$worker" "$fixture" normal | grep -Fx QA_WORKER_COMPLETED
           done
           vendor/bin/phpunit -c back/phpunit.xml.dist --filter 'LocalImageProfileTest|ImageWorkerWorkspaceTest|ImageWorkerSupervisorTest' --fail-on-skipped
+
+      - name: Windows / PHP CLI — Job Objects
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./back/tests/Fixtures/windows-job.ps1
