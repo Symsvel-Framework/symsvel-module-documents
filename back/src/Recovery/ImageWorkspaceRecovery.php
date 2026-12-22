@@ -22,7 +22,7 @@ final readonly class ImageWorkspaceRecovery
     {
         new LocalStorageOperator($storageRoot);
         $root = realpath($storageRoot);
-        if (PHP_OS_FAMILY !== 'Linux' || $root === false) {
+        if (!in_array(PHP_OS_FAMILY, ['Linux', 'Darwin'], true) || $root === false) {
             throw self::conflict();
         }
         $this->root = $root;

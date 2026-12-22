@@ -56,11 +56,14 @@ final class DocumentsBundle extends AbstractBundle
 
         // These private services are resolved only by a consumer that
         // explicitly needs image processing. No worker starts at boot.
-        // Empty defaults deliberately make missing limits fail closed on use.
+        // Only a development kernel receives a local profile. Keep test and
+        // production fail-closed. Explicit env values still pass through the factory.
+        $development = $builder->hasParameter('kernel.environment')
+            && $builder->getParameter('kernel.environment') === 'dev';
         $limits = [];
         foreach (ImageWorkerClientFactory::ENVIRONMENT as $key=>$name) {
             if (!$builder->hasParameter('env('.$name.')')) {
-                $builder->setParameter('env('.$name.')','');
+                $builder->setParameter('env('.$name.')', $development ? ImageWorkerClientFactory::DEVELOPMENT[$key] : '');
             }
             $limits[$key] = '%env('.$name.')%';
         }

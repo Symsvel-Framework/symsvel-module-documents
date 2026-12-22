@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace SymSvel\Module\Documents\Image;
 
 /**
- * @internal Linux CLI worker qualification only.
+ * @internal Linux and Darwin CLI worker limits. Class name preserved for callers.
  *
  * Irreversibly reduces process-wide limits. Call exactly once in a fresh,
  * dedicated child before untrusted parsing or raster allocation. If any step
@@ -29,7 +29,7 @@ final readonly class LinuxImageWorkerLimits
     /** @return array{addressSpaceBytes:int,cpuSeconds:int,fileBytes:int,wallSeconds:int} */
     public function install(): array
     {
-        if (PHP_OS_FAMILY !== 'Linux' || PHP_SAPI !== 'cli'
+        if (!in_array(PHP_OS_FAMILY, ['Linux', 'Darwin'], true) || PHP_SAPI !== 'cli'
             || !function_exists('posix_getrlimit') || !function_exists('posix_setrlimit')
             || !function_exists('pcntl_signal') || !function_exists('pcntl_signal_get_handler')
             || !function_exists('pcntl_sigprocmask') || !function_exists('pcntl_alarm')
@@ -53,7 +53,9 @@ final readonly class LinuxImageWorkerLimits
         ];
         $effective = [];
         foreach ($limits as $name => [$resource, $requested]) {
-            $effective[$name] = $this->lower($resource, $requested, false);
+            $effective[$name] = $resource === POSIX_RLIMIT_AS && PHP_OS_FAMILY === 'Darwin'
+                ? DarwinAddressSpace::install($requested)
+                : $this->lower($resource, $requested, false);
         }
         $this->lower(POSIX_RLIMIT_CORE, 0, true);
 

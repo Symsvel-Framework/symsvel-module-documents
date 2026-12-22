@@ -403,3 +403,33 @@ EN: Documents qualification now pins the same Settings candidate `982c4d41` as L
 
 FR — Intégration de développement après Settings #11. Composer suit désormais la branche dev de Settings (dev-dev). Pour une version stable, utiliser la contrainte de version publiée correspondante.
 EN — Development integration after Settings #11. Composer now tracks the Settings dev branch (dev-dev). For a stable build use the corresponding published version constraint.
+
+## Image worker — CI
+
+FR — `image-platform` teste PHP CLI 8.4 sur Linux, macOS et Windows. Chaque limite est abaissée puis relue dans un enfant isolé, sans image. Codes AS/CPU/FSIZE/CORE : 0 relue, 2 API absente, 3 état initial incompatible, 4 installation refusée, 5 relecture incohérente. Sous Linux, les quatre contrôles et les fonctions requises doivent réussir. Ailleurs la mesure est informative. Une relecture ne démontre pas l'application réelle sous charge. Aucun plafond de production ni changement de prise en charge.
+
+EN — `image-platform` probes PHP CLI 8.4 on Linux, macOS and Windows. Each limit is lowered and read back in an isolated child without images. AS/CPU/FSIZE/CORE codes: 0 read back, 2 unavailable API, 3 incompatible initial state, 4 rejected setting, 5 inconsistent readback. Linux requires all four checks and required functions. Other platforms are observational. Readback does not establish enforcement under load. No production ceilings or support changes.
+
+## PHP CLI — Linux & Darwin
+
+FR — Seul le noyau Symfony dev fournit un profil local aux installations neuves ou existantes, après reconstruction du conteneur. Les variables SYMSVEL_IMAGE_* explicites restent prioritaires et validées. Profil : 24 millions de pixels, 512 Mio de travail, 16 Mio par sortie et fichier, 768 Mio d’espace virtuel (croissance sur Darwin), 15 s CPU, 25 s murales, 30 s de supervision. Les limites PHP plus basses restent actives. Aucun plafond implicite en production ou test. Le CLI Homebrew associé à FPM est privilégié sur Mac sauf configuration explicite. Windows reste bloqué avant traitement.
+
+EN — Only the Symfony dev kernel supplies a local profile for new and existing installations after container rebuild. Explicit SYMSVEL_IMAGE_* variables take precedence and remain validated. Profile: 24 million pixels, 512 MiB working budget, 16 MiB per output and file, 768 MiB virtual address space (growth on Darwin), 15 s CPU, 25 s wall, 30 s supervisor. Lower PHP limits still apply. No implicit production or test limits. Mac FPM prefers the matching Homebrew CLI unless explicitly configured. Windows remains blocked before processing.
+
+FR — Sur Darwin, la reprise conserve le verrou, le contrôle des identités et la suppression explicite des seules preuves validées.
+EN — Darwin recovery keeps the lock, identity checks and explicit removal of validated evidence only.
+
+FR — La CI Darwin vérifie les dépassements CPU, durée et taille de fichier et la reprise du verrou. Le test d’environnement accepte uniquement la métadonnée numérique __CF_USER_TEXT_ENCODING que CoreFoundation peut recréer en plus de LC_ALL et TZ.
+EN — Darwin CI checks CPU, wall-time and file-size overruns and lock reacquisition. The environment test accepts only the numeric __CF_USER_TEXT_ENCODING metadata that CoreFoundation may recreate alongside LC_ALL and TZ.
+
+## Windows Job Objects
+
+FR — Sonde de CI uniquement, sans média, fichier utilisateur ni activation du worker. Un processus PHP attend le signal du superviseur avant les allocations. Le test vérifie les limites relues, une allocation normale puis une allocation excessive, le temps CPU et la fin du processus à la fermeture du dernier handle. Ni les ACL de stockage ni la limite de taille par fichier ne sont qualifiées par cette sonde.
+
+EN — CI probe only, without media, user files or worker activation. A PHP process waits for the supervisor before allocation. The test verifies limit readback, normal and excessive allocation, CPU time and termination on last handle close. This probe does not qualify storage ACLs or per-file size enforcement.
+
+FR — La CI Darwin soumet deux demandes FastCGI au même pool FPM temporaire, par socket Unix privée. Le test couvre la résolution du CLI, la prévalidation, la génération galerie/couverture et le nettoyage. Il ne valide pas Apache, l’ACL BO ou la configuration PostgreSQL du poste.
+EN — Darwin CI sends two FastCGI requests to one disposable FPM pool via a private Unix socket. It covers CLI resolution, preflight, gallery/cover generation and cleanup. It does not qualify Apache, BO ACLs or the workstation’s PostgreSQL configuration.
+
+FR — Les tests CLI et FastCGI obtiennent le client par sa définition de service Documents compilée dans un conteneur de test isolé. Seule la racine de stockage est imposée par le test. Symfony résout les huit variables du profil dev.
+EN — CLI and FastCGI tests obtain the client through its Documents service definition compiled in an isolated test container. Only the storage root is supplied by the test. Symfony resolves all eight development profile variables.

@@ -11,7 +11,7 @@ use SymSvel\Module\Documents\Upload\UploadPreparer;
 use SymSvel\Module\Documents\UploadPolicy;
 
 /**
- * @internal Preparatory file exchange for a single local Linux job.
+ * @internal Preparatory file exchange for a single local POSIX job.
  * Trusted storage ancestors and a cooperative worker are prerequisites.
  * This is not a filesystem sandbox or a durable recovery journal.
  * Collect and cleanup only after the actual worker has been reaped.
@@ -33,7 +33,7 @@ final readonly class ImageWorkerWorkspace
 
     public static function stage(string $storageRoot, PreparedUpload $source, int $maxBytes): self
     {
-        if (PHP_OS_FAMILY !== 'Linux' || $maxBytes < 1 || $source->size < 1
+        if (!in_array(PHP_OS_FAMILY, ['Linux', 'Darwin'], true) || $maxBytes < 1 || $source->size < 1
             || $source->size > $maxBytes || !preg_match('/\A[a-f0-9]{64}\z/D', $source->sha256)) {
             throw self::invalidResult();
         }
@@ -92,7 +92,7 @@ final readonly class ImageWorkerWorkspace
      */
     public static function reopen(string $storageRoot, string $directory): self
     {
-        if (PHP_OS_FAMILY !== 'Linux') {
+        if (!in_array(PHP_OS_FAMILY, ['Linux', 'Darwin'], true)) {
             throw self::unavailable();
         }
         // Validate the same trusted root as stage(), not a request path.

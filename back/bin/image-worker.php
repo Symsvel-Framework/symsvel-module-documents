@@ -14,7 +14,7 @@ use SymSvel\Module\Documents\Image\ImageWorkerRejection;
 use SymSvel\Module\Documents\Image\ImageWorkerRequest;
 use SymSvel\Module\Documents\Image\ImageWorkerWorkspace;
 
-if (PHP_SAPI !== 'cli' || PHP_OS_FAMILY !== 'Linux' || PHP_VERSION_ID < 80400
+if (PHP_SAPI !== 'cli' || !in_array(PHP_OS_FAMILY, ['Linux', 'Darwin'], true) || PHP_VERSION_ID < 80400
     || ($argc !== 6 && !($argc === 4 && $argv[3] === 'probe'))) {
     exit(90);
 }

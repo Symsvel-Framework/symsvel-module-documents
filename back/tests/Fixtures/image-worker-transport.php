@@ -20,6 +20,11 @@ try {
             // PHP may populate server metadata itself; the OS environment
             // must only contain the two explicit, non-secret values.
             $env = getenv();
+            // CoreFoundation can add this process-local metadata even under env -i.
+            if (PHP_OS_FAMILY === 'Darwin' && isset($env['__CF_USER_TEXT_ENCODING'])
+                && preg_match('/\A0x[0-9a-f]{1,16}:0x[0-9a-f]{1,8}:0x[0-9a-f]{1,8}\z/iD', $env['__CF_USER_TEXT_ENCODING'])) {
+                unset($env['__CF_USER_TEXT_ENCODING']);
+            }
             ksort($env);
             if ($env !== ['LC_ALL'=>'C','TZ'=>'UTC']
                 || getcwd() !== __DIR__
