@@ -180,6 +180,7 @@ jobs:
       - name: Darwin / PHP CLI — VM
         if: runner.os == 'macOS'
         run: |
+          env -i LC_ALL=C TZ=UTC "$(command -v php)" -r 'echo json_encode(array_keys(getenv())), PHP_EOL;'
           php -d memory_limit=-1 back/tests/Fixtures/darwin-memory.php
           if php -d memory_limit=-1 back/tests/Fixtures/darwin-memory.php overflow > trace 2>&1; then cat trace; exit 1; fi
           cat trace

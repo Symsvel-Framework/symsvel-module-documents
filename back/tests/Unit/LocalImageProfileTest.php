@@ -27,7 +27,7 @@ final class LocalImageProfileTest extends TestCase
             (new DocumentsBundle())->loadExtension([], $config, $builder);
             foreach (ImageWorkerClientFactory::ENVIRONMENT as $key => $name) {
                 $expected = $environment === 'dev' ? ImageWorkerClientFactory::DEVELOPMENT[$key] : '';
-                self::assertSame($key === 'cpuSeconds' ? '4' : $expected, $builder->getParameter('env('.$name.')'));
+                self::assertSame($key === 'cpuSeconds' ? '4' : $expected, $builder->getParameterBag()->all()['env('.$name.')']);
             }
         }
     }
