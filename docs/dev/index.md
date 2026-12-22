@@ -403,3 +403,9 @@ EN: Documents qualification now pins the same Settings candidate `982c4d41` as L
 
 FR — Intégration de développement après Settings #11. Composer suit désormais la branche dev de Settings (dev-dev). Pour une version stable, utiliser la contrainte de version publiée correspondante.
 EN — Development integration after Settings #11. Composer now tracks the Settings dev branch (dev-dev). For a stable build use the corresponding published version constraint.
+
+## Image worker — CI
+
+FR — `image-platform` teste PHP CLI 8.4 sur Linux, macOS et Windows. Chaque limite est abaissée puis relue dans un enfant isolé, sans image. Codes AS/CPU/FSIZE/CORE : 0 relue, 2 API absente, 3 état initial incompatible, 4 installation refusée, 5 relecture incohérente. Sous Linux, les quatre contrôles et les fonctions requises doivent réussir. Ailleurs la mesure est informative. Une relecture ne démontre pas l'application réelle sous charge. Aucun plafond de production ni changement de prise en charge.
+
+EN — `image-platform` probes PHP CLI 8.4 on Linux, macOS and Windows. Each limit is lowered and read back in an isolated child without images. AS/CPU/FSIZE/CORE codes: 0 read back, 2 unavailable API, 3 incompatible initial state, 4 rejected setting, 5 inconsistent readback. Linux requires all four checks and required functions. Other platforms are observational. Readback does not establish enforcement under load. No production ceilings or support changes.

@@ -156,3 +156,23 @@ jobs:
           SYMSVEL_DOCUMENTS_TEST_ENGINE: ${{ matrix.engine }}
           SYMSVEL_DOCUMENTS_TEST_PASSWORD: symsvel_ci_only
         run: vendor/bin/phpunit -c back/phpunit.xml.dist --testsuite Integration
+
+  image-platform:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: gd, fileinfo
+          coverage: none
+      - run: php back/tests/Fixtures/image-platform.php
+        env:
+          SYMSVEL_IMAGE_PLATFORM_CI: '1'
