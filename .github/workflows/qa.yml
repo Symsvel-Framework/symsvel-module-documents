@@ -210,6 +210,9 @@ jobs:
           done
           vendor/bin/phpunit -c back/phpunit.xml.dist --filter 'LocalImageProfileTest|ImageWorkerWorkspaceTest|ImageWorkerSupervisorTest' --fail-on-skipped
 
+      - name: Darwin / PHP-FPM — gallery & cover
+        if: runner.os == 'macOS'
+        run: python3 back/tests/Fixtures/darwin-fpm.py
       - name: Windows / PHP CLI — Job Objects
         if: runner.os == 'Windows'
         shell: pwsh

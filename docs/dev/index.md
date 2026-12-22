@@ -427,3 +427,6 @@ EN — Darwin CI checks CPU, wall-time and file-size overruns and lock reacquisi
 FR — Sonde de CI uniquement, sans média, fichier utilisateur ni activation du worker. Un processus PHP attend le signal du superviseur avant les allocations. Le test vérifie les limites relues, une allocation normale puis une allocation excessive, le temps CPU et la fin du processus à la fermeture du dernier handle. Ni les ACL de stockage ni la limite de taille par fichier ne sont qualifiées par cette sonde.
 
 EN — CI probe only, without media, user files or worker activation. A PHP process waits for the supervisor before allocation. The test verifies limit readback, normal and excessive allocation, CPU time and termination on last handle close. This probe does not qualify storage ACLs or per-file size enforcement.
+
+FR — La CI Darwin soumet deux demandes FastCGI au même pool FPM temporaire, par socket Unix privée. Le test couvre la résolution du CLI, la prévalidation, la génération galerie/couverture et le nettoyage. Il ne valide pas Apache, l’ACL BO ou la configuration PostgreSQL du poste.
+EN — Darwin CI sends two FastCGI requests to one disposable FPM pool via a private Unix socket. It covers CLI resolution, preflight, gallery/cover generation and cleanup. It does not qualify Apache, BO ACLs or the workstation’s PostgreSQL configuration.
