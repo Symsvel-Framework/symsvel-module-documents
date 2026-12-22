@@ -430,3 +430,6 @@ EN — CI probe only, without media, user files or worker activation. A PHP proc
 
 FR — La CI Darwin soumet deux demandes FastCGI au même pool FPM temporaire, par socket Unix privée. Le test couvre la résolution du CLI, la prévalidation, la génération galerie/couverture et le nettoyage. Il ne valide pas Apache, l’ACL BO ou la configuration PostgreSQL du poste.
 EN — Darwin CI sends two FastCGI requests to one disposable FPM pool via a private Unix socket. It covers CLI resolution, preflight, gallery/cover generation and cleanup. It does not qualify Apache, BO ACLs or the workstation’s PostgreSQL configuration.
+
+FR — Les tests CLI et FastCGI obtiennent le client par sa définition de service Documents compilée dans un conteneur de test isolé. Seule la racine de stockage est imposée par le test. Symfony résout les huit variables du profil dev.
+EN — CLI and FastCGI tests obtain the client through its Documents service definition compiled in an isolated test container. Only the storage root is supplied by the test. Symfony resolves all eight development profile variables.

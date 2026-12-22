@@ -10,6 +10,7 @@ use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigura
 use SymSvel\Module\Documents\DocumentsBundle;
 use SymSvel\Module\Documents\Image\ImagePolicy;
 use SymSvel\Module\Documents\Image\ImageUsage;
+use SymSvel\Module\Documents\Image\ImageWorkerClient;
 use SymSvel\Module\Documents\Image\ImageWorkerClientFactory;
 use SymSvel\Module\Documents\Upload\UploadPreparer;
 use SymSvel\Module\Documents\UploadPolicy;
@@ -45,7 +46,23 @@ final class LocalImageProfileTest extends TestCase
         rewind($stream);
         $source = (new UploadPreparer())->prepareStream($stream, 'photo.png', new UploadPolicy(10485760, ['image/png'=>'png']));
         fclose($stream);
-        $client = ImageWorkerClientFactory::create($root, ImageWorkerClientFactory::DEVELOPMENT);
+        // Use the real service definition and resolve all eight env references.
+        // Isolate this test from the HTTP kernel and database-only services.
+        $builder = new ContainerBuilder();
+        $builder->setParameter('kernel.environment', 'dev');
+        $config = (new \ReflectionClass(ContainerConfigurator::class))->newInstanceWithoutConstructor();
+        (new DocumentsBundle())->loadExtension([], $config, $builder);
+        $definition = clone $builder->getDefinition(ImageWorkerClient::class);
+        $definition->setArgument(0, $root)->setPublic(true);
+        $isolated = new ContainerBuilder();
+        foreach (ImageWorkerClientFactory::ENVIRONMENT as $name) {
+            $parameter = 'env('.$name.')';
+            $isolated->setParameter($parameter, $builder->getParameterBag()->all()[$parameter]);
+        }
+        $isolated->setDefinition(ImageWorkerClient::class, $definition);
+        $isolated->compile(true);
+        $client = $isolated->get(ImageWorkerClient::class);
+        self::assertInstanceOf(ImageWorkerClient::class, $client);
         $client->qualify();
         $revision = str_repeat('a',64);
         $policy = new ImagePolicy();
