@@ -176,3 +176,17 @@ jobs:
       - run: php back/tests/Fixtures/image-platform.php
         env:
           SYMSVEL_IMAGE_PLATFORM_CI: '1'
+
+      - name: Darwin / PHP CLI — VM
+        if: runner.os == 'macOS'
+        run: |
+          php -d memory_limit=-1 back/tests/Fixtures/darwin-memory.php
+          if php -d memory_limit=-1 back/tests/Fixtures/darwin-memory.php overflow > trace 2>&1; then cat trace; exit 1; fi
+          cat trace
+          grep -q '^READY=' trace
+          grep -Ei 'Out of memory|Cannot allocate memory' trace
+      - name: Darwin / PHP CLI — Documents
+        if: runner.os == 'macOS'
+        run: |
+          composer install --no-interaction --prefer-dist
+          vendor/bin/phpunit -c back/phpunit.xml.dist --filter 'LocalImageProfileTest|ImageWorkerWorkspaceTest|ImageWorkerSupervisorTest' --fail-on-skipped

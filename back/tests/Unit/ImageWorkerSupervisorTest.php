@@ -17,14 +17,14 @@ final class ImageWorkerSupervisorTest extends TestCase
 
     protected function setUp(): void
     {
-        if (PHP_OS_FAMILY !== 'Linux' || !function_exists('posix_setrlimit')
+        if (!in_array(PHP_OS_FAMILY, ['Linux', 'Darwin'], true) || !function_exists('posix_setrlimit')
             || !function_exists('pcntl_alarm') || !function_exists('proc_open')) {
             if (getenv('SYMSVEL_DOCUMENTS_QUALIFY_GD') === '1') {
-                self::fail('Linux worker QA prerequisites unavailable.');
+                self::fail('POSIX worker QA prerequisites unavailable.');
             }
-            self::markTestSkipped('Linux worker QA prerequisites unavailable.');
+            self::markTestSkipped('POSIX worker QA prerequisites unavailable.');
         }
-        $this->root = sys_get_temp_dir().'/symsvel-worker-'.bin2hex(random_bytes(16));
+        $this->root = realpath(sys_get_temp_dir()).'/symsvel-worker-'.bin2hex(random_bytes(16));
         self::assertTrue(mkdir($this->root, 0700));
         self::assertTrue(mkdir($this->root.'/system', 0700));
     }

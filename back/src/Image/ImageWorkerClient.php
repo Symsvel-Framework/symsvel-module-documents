@@ -39,7 +39,8 @@ final readonly class ImageWorkerClient
             $configured = getenv('SYMSVEL_PHP_CLI', true);
             $phpCli = is_string($configured) && $configured !== ''
                 ? $configured
-                : (new PhpExecutableFinder())->find(false);
+                : (PHP_SAPI === 'fpm-fcgi' && PHP_OS_FAMILY === 'Darwin' && is_executable(PHP_BINDIR.'/php')
+                    ? PHP_BINDIR.'/php' : (new PhpExecutableFinder())->find(false));
         }
         if (!is_string($phpCli) || !str_starts_with($phpCli, '/')) {
             throw self::unavailable();

@@ -23,10 +23,10 @@ final class ImageWorkerWorkspaceTest extends TestCase
 
     protected function setUp(): void
     {
-        if (PHP_OS_FAMILY !== 'Linux') {
-            self::markTestSkipped('Linux workspace prototype.');
+        if (!in_array(PHP_OS_FAMILY, ['Linux', 'Darwin'], true)) {
+            self::markTestSkipped('POSIX image workspace.');
         }
-        $this->root = sys_get_temp_dir().'/symsvel-image-workspace-'.bin2hex(random_bytes(16));
+        $this->root = realpath(sys_get_temp_dir()).'/symsvel-image-workspace-'.bin2hex(random_bytes(16));
         self::assertTrue(mkdir($this->root, 0700));
         self::assertTrue(mkdir($this->root.'/system', 0700));
         self::assertTrue(mkdir($this->root.'/private', 0700));

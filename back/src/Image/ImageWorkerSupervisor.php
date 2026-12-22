@@ -8,7 +8,7 @@ use Symfony\Component\Process\Exception\ProcessTimedOutException;
 use Symfony\Component\Process\Process;
 
 /**
- * @internal Preparatory Linux worker transport, not a publication contract.
+ * @internal POSIX worker transport, not a publication contract.
  * Both executable paths and all arguments are trusted server inputs.
  * No shell, no request-derived executable, no deferred work or descendants.
  * The child is responsible for installing its limits and owning its lock.
@@ -22,7 +22,7 @@ final readonly class ImageWorkerSupervisor
         private string $entryPoint,
         private int $timeoutSeconds,
     ) {
-        if (PHP_OS_FAMILY !== 'Linux' || $timeoutSeconds < 1 || $timeoutSeconds > 86400
+        if (!in_array(PHP_OS_FAMILY, ['Linux', 'Darwin'], true) || $timeoutSeconds < 1 || $timeoutSeconds > 86400
             || !str_starts_with($phpCli, '/') || !is_file($phpCli) || !is_executable($phpCli)
             || !str_starts_with($entryPoint, '/') || !is_file($entryPoint) || !is_readable($entryPoint)) {
             throw new \RuntimeException('documents.upload.image_worker_failed');

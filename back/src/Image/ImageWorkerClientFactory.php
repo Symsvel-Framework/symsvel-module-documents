@@ -22,6 +22,13 @@ final class ImageWorkerClientFactory
         'timeoutSeconds'=>'SYMSVEL_IMAGE_TIMEOUT_SECONDS',
     ];
 
+    /** Local development only. Production requires explicit deployment limits. */
+    public const DEVELOPMENT = [
+        'maxPixels'=>'24000000', 'maxWorkingBytes'=>'536870912',
+        'maxOutputBytes'=>'16777216', 'addressSpaceBytes'=>'805306368',
+        'cpuSeconds'=>'15', 'wallSeconds'=>'25', 'fileBytes'=>'16777216', 'timeoutSeconds'=>'30',
+    ];
+
     /** @param array<string,string> $configuration Canonical positive decimal integers. */
     public static function create(string $storageRoot,array $configuration): ImageWorkerClient
     {
