@@ -12,6 +12,7 @@ use SymSvel\Module\Documents\Image\ImageContainerCursor;
 use SymSvel\Module\Documents\Image\ImageOrientation;
 use SymSvel\Module\Documents\Image\ImageOrientationProbe;
 use SymSvel\Module\Documents\Upload\PreparedUpload;
+use SymSvel\Module\Documents\Tests\Fixtures\PngCaptureFixture;
 
 final class ImageAnimationProbeTest extends TestCase
 {
@@ -261,6 +262,38 @@ final class ImageAnimationProbeTest extends TestCase
             $this->assertOrientation($bytes, 'image/webp', null);
         }
         $this->assertOrientation(base64_decode(self::AVIF, true), 'image/avif', ImageOrientation::Normal);
+    }
+
+    public function testBoundedPngCaptureMetadataIsOrientationNeutral(): void
+    {
+        $png = base64_decode(self::PNG, true);
+        $exif = PngCaptureFixture::exif(3, 2, 'Synthetic capture');
+        $xmp = PngCaptureFixture::xmp(3, 2, 'Synthetic capture');
+        $chunk = PngCaptureFixture::chunk(...);
+        $insert = static fn (string $metadata): string => substr($png, 0, 33).$metadata.substr($png, 33);
+        $e = $chunk('eXIf', $exif);
+        $x = $chunk('iTXt', $xmp);
+        foreach ([$e, $x, $e.$x] as $metadata) {
+            $this->assertOrientation($insert($metadata), 'image/png', ImageOrientation::Normal);
+        }
+        foreach ([
+            $e.$e, $x.$x, $chunk('eXIf', $exif."\0"),
+            $chunk('eXIf', substr_replace($exif, pack('N', 0xffffffff), 18, 4)),
+            $chunk('eXIf', substr_replace($exif, pack('n', 0x0112), 10, 2)),
+            $chunk('eXIf', PngCaptureFixture::exif(2, 3, 'Synthetic capture')),
+            $chunk('iTXt', PngCaptureFixture::xmp(2, 3, 'Synthetic capture')),
+            $chunk('iTXt', str_replace('rdf:about=""', 'rdf:about="" exif:Orientation="6"', $xmp)),
+            $chunk('iTXt', str_replace('</rdf:Description>', '<exif:Orientation>6</exif:Orientation></rdf:Description>', $xmp)),
+            $chunk('iTXt', str_replace('Synthetic capture', '&unknown;', $xmp)),
+            $chunk('iTXt', substr_replace($xmp, "\x01", strlen('XML:com.adobe.xmp') + 1, 1)),
+            $chunk('iTXt', $xmp.str_repeat(' ', 4096)),
+            substr($e, 0, -4)."\0\0\0\0",
+        ] as $metadata) {
+            $this->assertOrientation($insert($metadata), 'image/png', null);
+        }
+        $this->assertOrientation(substr($png, 0, -12).$e.substr($png, -12), 'image/png', null);
+        $apng = base64_decode(self::APNG, true);
+        $this->assertProbe(substr($apng, 0, 33).$e.$x.substr($apng, 33), 'image/png', ImageAnimation::Animated);
     }
 
     public function testAvifTransformPropertiesAndAmbiguousAssociationsFailClosed(): void

@@ -64,6 +64,9 @@ final class ImageAnimationProbe
         }
         $first = true;
         $data = false;
+        $seenIdat = false;
+        $width = $height = 0;
+        $metadata = [];
         while ($c->remaining() > 0) {
             $header = $c->take(8);
             $length = unpack('N', $header)[1];
@@ -77,15 +80,39 @@ final class ImageAnimationProbe
                     return ImageAnimation::Indeterminate;
                 }
                 $first = false;
+                if ($orientationNeutral) {
+                    $dimensions = unpack('Nwidth/Nheight', $c->take(8));
+                    $width = $dimensions['width'];
+                    $height = $dimensions['height'];
+                    $c->skip(9); // remaining IHDR payload and CRC
+                    continue;
+                }
             } elseif ($type === 'IHDR') {
                 return ImageAnimation::Indeterminate;
             }
             if (in_array($type, ['acTL', 'fcTL', 'fdAT'], true)) {
                 return ImageAnimation::Animated;
             }
-            // Only orientation-neutral chunks are qualified for processing.
-            // Text chunks can carry XMP; eXIf and unknown ancillary chunks
-            // must not be silently treated as normal orientation.
+            // Qualify only the bounded, demonstrably neutral PNG capture profile.
+            if ($orientationNeutral && in_array($type, ['eXIf', 'iTXt'], true)) {
+                if ($seenIdat || isset($metadata[$type]) || $length < 1
+                    || $length > PngCaptureMetadata::MAX_BYTES) {
+                    return ImageAnimation::Indeterminate;
+                }
+                $payload = '';
+                for ($remaining = $length; $remaining > 0; $remaining -= $size) {
+                    $size = min(32, $remaining);
+                    $payload .= $c->take($size);
+                }
+                if ($c->take(4) !== hash('crc32b', $type.$payload, true)
+                    || !PngCaptureMetadata::isNeutral($type, $payload, $width, $height)) {
+                    return ImageAnimation::Indeterminate;
+                }
+                $metadata[$type] = true;
+                continue;
+            }
+
+            // Other text, EXIF/XMP profiles and unknown chunks remain unqualified.
             if ($orientationNeutral && !in_array($type, [
                 'IHDR', 'PLTE', 'IDAT', 'IEND', 'tRNS', 'cHRM', 'gAMA',
                 'iCCP', 'sBIT', 'sRGB', 'bKGD', 'hIST', 'pHYs', 'sPLT',
@@ -99,6 +126,7 @@ final class ImageAnimationProbe
                     ? ImageAnimation::Still : ImageAnimation::Indeterminate;
             }
             if ($type === 'IDAT') {
+                $seenIdat = true;
                 $data = $data || $length > 0;
             } elseif (ctype_upper($type[0]) && !in_array($type, ['IHDR', 'PLTE'], true)) {
                 return ImageAnimation::Indeterminate;
