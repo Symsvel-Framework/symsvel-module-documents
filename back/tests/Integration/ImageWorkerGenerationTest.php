@@ -27,6 +27,7 @@ use SymSvel\Module\Documents\Image\LinuxImageWorkerLimits;
 use SymSvel\Module\Documents\Upload\PreparedUpload;
 use SymSvel\Module\Documents\Upload\UploadPreparer;
 use SymSvel\Module\Documents\UploadPolicy;
+use SymSvel\Module\Documents\Tests\Fixtures\PngCaptureFixture;
 
 final class ImageWorkerGenerationTest extends TestCase
 {
@@ -688,6 +689,8 @@ final class ImageWorkerGenerationTest extends TestCase
         yield 'GIF comment' => ['gif', 'comment', true];
         yield 'PNG timestamp' => ['png', 'time', true];
         yield 'PNG text' => ['png', 'text', false];
+        yield 'PNG capture EXIF and XMP' => ['png', 'capture', true];
+        yield 'PNG capture with ambiguous XMP orientation' => ['png', 'capture-oriented', false];
         yield 'WebP XMP' => ['webp', 'xmp', false];
         yield 'AVIF free box' => ['avif', 'free', true];
         yield 'AVIF UUID box' => ['avif', 'uuid', false];
@@ -732,6 +735,14 @@ final class ImageWorkerGenerationTest extends TestCase
                     $chunk = 'tIME'.$payload;
                     $marker = pack('N',strlen($payload)).$chunk.hash('crc32b',$chunk,true);
                     $encoded = substr($encoded,0,-12).$marker.substr($encoded,-12);
+                } elseif ($kind === 'capture' || $kind === 'capture-oriented') {
+                    $exif = PngCaptureFixture::exif(64, 32, $marker);
+                    $xmp = PngCaptureFixture::xmp(64, 32, $marker);
+                    if ($kind === 'capture-oriented') {
+                        $xmp = str_replace('</rdf:Description>', '<exif:Orientation>6</exif:Orientation></rdf:Description>', $xmp);
+                    }
+                    $encoded = substr($encoded, 0, 33).PngCaptureFixture::chunk('eXIf', $exif)
+                        .PngCaptureFixture::chunk('iTXt', $xmp).substr($encoded, 33);
                 } else {
                     $payload = "Comment\0".$marker;
                     $chunk = 'tEXt'.$payload;
