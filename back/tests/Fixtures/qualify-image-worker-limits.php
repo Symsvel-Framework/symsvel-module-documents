@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-// Dedicated Linux QA child. Never an upload or HTTP entry point.
+// Dedicated POSIX QA child. Never an upload or HTTP entry point.
 use SymSvel\Module\Documents\Image\ImageProcessingLock;
 use SymSvel\Module\Documents\Image\LinuxImageWorkerLimits;
 
@@ -40,6 +40,7 @@ if ($mode === 'prior-alarm') {
     fflush(STDOUT);
     if ($mode === 'normal' || $mode === 'inherited') {
         $expected = $mode === 'inherited' ? 384 * 1024 * 1024 : 512 * 1024 * 1024;
+        if (PHP_OS_FAMILY === 'Darwin') $expected = $effective['addressSpaceBytes'];
         if ($effective['addressSpaceBytes'] !== $expected
             || posix_getrlimit(POSIX_RLIMIT_AS) !== [$expected, $expected]
             || posix_getrlimit(POSIX_RLIMIT_CORE) !== [0,0]

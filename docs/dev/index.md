@@ -418,3 +418,6 @@ EN — Only the Symfony dev kernel supplies a local profile for new and existing
 
 FR — Sur Darwin, la reprise conserve le verrou, le contrôle des identités et la suppression explicite des seules preuves validées.
 EN — Darwin recovery keeps the lock, identity checks and explicit removal of validated evidence only.
+
+FR — La CI Darwin vérifie les dépassements CPU, durée et taille de fichier et la reprise du verrou. Le test d’environnement accepte uniquement la métadonnée numérique __CF_USER_TEXT_ENCODING que CoreFoundation peut recréer en plus de LC_ALL et TZ.
+EN — Darwin CI checks CPU, wall-time and file-size overruns and lock reacquisition. The environment test accepts only the numeric __CF_USER_TEXT_ENCODING metadata that CoreFoundation may recreate alongside LC_ALL and TZ.

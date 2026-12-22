@@ -180,7 +180,6 @@ jobs:
       - name: Darwin / PHP CLI — VM
         if: runner.os == 'macOS'
         run: |
-          env -i LC_ALL=C TZ=UTC "$(command -v php)" -r 'echo json_encode(array_keys(getenv())), PHP_EOL;'
           php -d memory_limit=-1 back/tests/Fixtures/darwin-memory.php
           if php -d memory_limit=-1 back/tests/Fixtures/darwin-memory.php overflow > trace 2>&1; then cat trace; exit 1; fi
           cat trace
@@ -190,4 +189,23 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           composer install --no-interaction --prefer-dist
+          fixture="$(mktemp -d)"
+          mkdir -m 700 "$fixture/system"
+          worker=back/tests/Fixtures/qualify-image-worker-limits.php
+          for mode in wall file cpu; do
+            status=0
+            php "$worker" "$fixture" "$mode" > trace 2>&1 || status=$?
+            cat trace
+            echo "$mode $status"
+            grep -Fx "QA_WORKER_STARTED $mode" trace
+            if grep -F QA_UNEXPECTED_COMPLETION trace; then exit 1; fi
+            case "$mode" in
+              wall) [[ "$status" == 142 ]] ;;
+              cpu) [[ "$status" == 137 || "$status" == 152 ]] ;;
+              file)
+                [[ "$status" == 94 || "$status" == 153 ]]
+                [[ "$(stat -f %z "$fixture/system/test-output")" -le 1048576 ]] ;;
+            esac
+            php "$worker" "$fixture" normal | grep -Fx QA_WORKER_COMPLETED
+          done
           vendor/bin/phpunit -c back/phpunit.xml.dist --filter 'LocalImageProfileTest|ImageWorkerWorkspaceTest|ImageWorkerSupervisorTest' --fail-on-skipped
