@@ -106,6 +106,18 @@ describe('Document viewer', () => {
     expect(document.querySelector('.document-action')?.classList.contains('bo-button')).toBe(true);
   });
 
+  it('delegates an authorized image thumbnail click without selecting the document', async () => {
+    const onPreview=vi.fn(), onSelect=vi.fn();
+    render(DocumentSelector,{documents:[image],language:'en',maxPreviewBytes:1024,loadPrivatePreview:async()=>makeBlob(),onPreview,onSelect});
+    const img=page.getByRole('img',{name:image.originalName});
+    await expect.element(img).toBeVisible();
+    await img.click();
+    expect(onPreview).toHaveBeenCalledExactlyOnceWith(image);
+    expect(onSelect).not.toHaveBeenCalled();
+    await page.getByRole('button',{name:'Select',exact:true}).click();
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith(image);
+  });
+
   it('uses direct HTTP for public images without calling a private loader', async () => {
     const loadPrivatePreview = vi.fn(async () => makeBlob());
     const url = 'https://example.test/public.png';

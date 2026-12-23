@@ -10,6 +10,7 @@
     maxPreviewBytes,
     loadPrivatePreview,
     onDownload,
+    onPreview,
     thumbnail = false
   }: {
     document: DocumentItem;
@@ -18,6 +19,7 @@
     maxPreviewBytes: number;
     loadPrivatePreview?: (document: DocumentItem, signal: AbortSignal) => Promise<Blob>;
     onDownload?: (document: DocumentItem) => Promise<void>;
+    onPreview?: (document: DocumentItem) => void;
     thumbnail?: boolean;
   } = $props();
 
@@ -109,7 +111,13 @@
   {#if !thumbnail}<p>{item.originalName}</p>{/if}
   {#if previewState === 'ready' && url}
     {#if kind === 'image'}
-      <img src={url} alt={item.originalName} referrerpolicy="no-referrer" onerror={() => { previewState = 'previewFailed'; }} />
+      {#if onPreview}
+        <button type="button" class="image-preview" aria-label={t('preview')+' : '+item.originalName} onclick={()=>onPreview?.(item)}>
+          <img src={url} alt={item.originalName} referrerpolicy="no-referrer" onerror={() => { previewState = 'previewFailed'; }} />
+        </button>
+      {:else}
+        <img src={url} alt={item.originalName} referrerpolicy="no-referrer" onerror={() => { previewState = 'previewFailed'; }} />
+      {/if}
     {:else if kind === 'pdf'}
       <iframe src={url} title={t('previewTitle')} sandbox="" referrerpolicy="no-referrer"></iframe>
     {/if}
@@ -131,6 +139,10 @@
 <style>
   .thumbnail { aspect-ratio: 4 / 3; display:grid; place-items:center; min-width:0; overflow:hidden; border-radius:8px; background:var(--bo-surface-muted, color-mix(in srgb,currentColor 7%,transparent)); }
   .thumbnail img { width:100%; height:100%; max-height:100%; object-fit:contain; }
+  .image-preview {display:block;width:100%;min-width:0;padding:0;border:0;background:transparent;cursor:zoom-in;color:inherit;}
+  .image-preview:focus-visible {outline:2px solid currentColor;outline-offset:-2px;}
+  .image-preview img {display:block;margin:auto;}
+  .thumbnail .image-preview {height:100%;overflow:hidden;}
   .thumbnail p { font-size:.85em; padding:.5rem; text-align:center; }
   .document-download { margin-top: 0; }
   .document-download button { justify-self: start; border-radius: 9px; font: inherit; }

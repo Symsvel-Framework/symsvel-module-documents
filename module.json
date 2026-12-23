@@ -1,10 +1,16 @@
 {
     "schema": 1,
     "name": "Documents",
-    "dependencies": {},
+    "dependencies": {
+        "acls": "*",
+        "settings": "*"
+    },
     "tables": [
         "symsvel_documents",
-        "symsvel_document_deletions"
+        "symsvel_document_deletions",
+        "symsvel_image_generations",
+        "symsvel_image_generation_slots",
+        "symsvel_image_public_projections"
     ],
     "components": {
         "back": "back",
@@ -20,6 +26,9 @@
     "extensions": [],
     "manualTables": [
         "symsvel_documents",
-        "symsvel_document_deletions"
+        "symsvel_document_deletions",
+        "symsvel_image_generations",
+        "symsvel_image_generation_slots",
+        "symsvel_image_public_projections"
     ]
 }

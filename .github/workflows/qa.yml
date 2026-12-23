@@ -8,10 +8,21 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'
-          extensions: pdo_sqlite, intl, fileinfo, pcntl, posix
+          extensions: pdo_sqlite, intl, fileinfo, pcntl, posix, gd, exif
       - run: composer install --no-interaction --prefer-dist
       - run: composer qa
+        env:
+          SYMSVEL_DOCUMENTS_QUALIFY_GD: '1'
       - run: php tests/recipe-contract.php
+      - name: Qualify native Linux child resource limits and lock recovery
+        run: bash back/tests/Fixtures/qualify-image-worker-limits.sh
+      - name: Qualify GD resource consumption in isolated Linux processes
+        run: bash back/tests/Fixtures/qualify-image-codecs.sh image-codec-measurements.jsonl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image-codec-measurements
+          path: image-codec-measurements.jsonl
+          if-no-files-found: error
       - name: Qualify native storage with distinct Linux accounts
         run: |
           if ! command -v setfacl >/dev/null 2>&1 || ! command -v getfacl >/dev/null 2>&1; then
@@ -33,6 +44,12 @@ jobs:
           repository: Symsvel-Framework/symsvel-${{ matrix.scope }}
           ref: dev
           path: assembled
+      - uses: actions/checkout@v4
+        if: matrix.scope == 'bo'
+        with:
+          repository: Symsvel-Framework/symsvel-module-settings
+          ref: 8fe3bb14674df0710b0f94ed13b683863b5e60ac
+          path: settings
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -47,6 +64,21 @@ jobs:
           cp "$SCOPE"/src/lib/modules/documents/* assembled/src/lib/modules/documents/
           cp "$SCOPE"/src/lib/translations/*.ts assembled/src/lib/translations/documents/
           cp tests/svelte/documents.svelte.spec.ts assembled/src/lib/modules/documents/
+      - name: Assemble native Settings host for Documents panel
+        if: matrix.scope == 'bo'
+        run: |
+          mkdir -p assembled/src/lib/modules/settings/routes/settings assembled/src/routes/settings assembled/src/lib/translations/settings
+          cp settings/bo/src/lib/modules/settings/*.ts assembled/src/lib/modules/settings/
+          cp settings/bo/src/lib/translations/*.ts assembled/src/lib/translations/settings/
+          cp settings/bo/src/routes/settings/+page.svelte assembled/src/lib/modules/settings/routes/settings/+page.svelte
+          cat > assembled/src/routes/settings/+page.svelte <<'ROUTE'
+          <script lang="ts">
+            import ModulePage from '#lib/modules/settings/routes/settings/+page.svelte';
+          </script>
+          <ModulePage />
+          ROUTE
+          cp bo/tests/image-policy-settings.e2e.ts assembled/src/routes/
+          cp bo/tests/image-policy.svelte.spec.ts assembled/src/lib/modules/documents/
       - run: npm ci --no-audit --no-fund
         working-directory: assembled
       - run: npm run check
@@ -61,6 +93,13 @@ jobs:
         working-directory: assembled
         env:
           PUBLIC_API_URL: https://api.example.test
+
+      - name: Test image policy presentation and assembled Settings panel
+        if: matrix.scope == 'bo'
+        working-directory: assembled
+        run: |
+          npm run test:unit -- --run src/lib/modules/documents/image-policy.svelte.spec.ts
+          npx playwright test src/routes/image-policy-settings.e2e.ts
 
   database-matrix:
     runs-on: ubuntu-24.04
@@ -117,3 +156,64 @@ jobs:
           SYMSVEL_DOCUMENTS_TEST_ENGINE: ${{ matrix.engine }}
           SYMSVEL_DOCUMENTS_TEST_PASSWORD: symsvel_ci_only
         run: vendor/bin/phpunit -c back/phpunit.xml.dist --testsuite Integration
+
+  image-platform:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: gd, fileinfo
+          coverage: none
+      - run: php back/tests/Fixtures/image-platform.php
+        env:
+          SYMSVEL_IMAGE_PLATFORM_CI: '1'
+
+      - name: Darwin / PHP CLI — VM
+        if: runner.os == 'macOS'
+        run: |
+          php -d memory_limit=-1 back/tests/Fixtures/darwin-memory.php
+          if php -d memory_limit=-1 back/tests/Fixtures/darwin-memory.php overflow > trace 2>&1; then cat trace; exit 1; fi
+          cat trace
+          grep -q '^READY=' trace
+          grep -Ei 'Out of memory|Cannot allocate memory' trace
+      - name: Darwin / PHP CLI — Documents
+        if: runner.os == 'macOS'
+        run: |
+          composer install --no-interaction --prefer-dist
+          fixture="$(mktemp -d)"
+          mkdir -m 700 "$fixture/system"
+          worker=back/tests/Fixtures/qualify-image-worker-limits.php
+          for mode in wall file cpu; do
+            status=0
+            php "$worker" "$fixture" "$mode" > trace 2>&1 || status=$?
+            cat trace
+            echo "$mode $status"
+            grep -Fx "QA_WORKER_STARTED $mode" trace
+            if grep -F QA_UNEXPECTED_COMPLETION trace; then exit 1; fi
+            case "$mode" in
+              wall) [[ "$status" == 142 ]] ;;
+              cpu) [[ "$status" == 137 || "$status" == 152 ]] ;;
+              file)
+                [[ "$status" == 94 || "$status" == 153 ]]
+                [[ "$(stat -f %z "$fixture/system/test-output")" -le 1048576 ]] ;;
+            esac
+            php "$worker" "$fixture" normal | grep -Fx QA_WORKER_COMPLETED
+          done
+          vendor/bin/phpunit -c back/phpunit.xml.dist --filter 'LocalImageProfileTest|ImageWorkerWorkspaceTest|ImageWorkerSupervisorTest' --fail-on-skipped
+
+      - name: Darwin / PHP-FPM — gallery & cover
+        if: runner.os == 'macOS'
+        run: python3 back/tests/Fixtures/darwin-fpm.py
+      - name: Windows / PHP CLI — Job Objects
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./back/tests/Fixtures/windows-job.ps1
