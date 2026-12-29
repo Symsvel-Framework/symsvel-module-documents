@@ -17,6 +17,16 @@ describe('Documents reusable components', () => {
     await expect.element(page.getByRole('button', { name: 'Télécharger' })).toHaveAttribute('type', 'button');
   });
 
+  it('honors host design tokens without requiring BO-only layout classes', async () => {
+    render(DocumentSelector, { documents: [item], language: 'en', onSelect: vi.fn() });
+    const card = document.querySelector<HTMLElement>('.document-cards li');
+    if (!card) throw new Error('Missing document card');
+    card.style.setProperty('--bo-radius-surface', '13px');
+    card.style.setProperty('--bo-space-3', '19px');
+    expect(getComputedStyle(card).borderRadius).toBe('13px');
+    expect(getComputedStyle(card).paddingTop).toBe('19px');
+  });
+
   it('uses the native English fallback and delegates selection', async () => {
     const onSelect = vi.fn();
     render(DocumentSelector, { documents: [item], language: 'de', onSelect });

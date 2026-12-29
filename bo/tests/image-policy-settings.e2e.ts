@@ -51,6 +51,8 @@ for (const mode of ['save', 'conflict', 'denied'] as const) {
     await panel.locator('summary').click();
     const weight = panel.locator('#image-max-mib');
     await expect(weight).toHaveValue('10');
+    await expect(panel.locator('.image-policy fieldset.bo-panel').first()).toHaveCSS('border-radius', '6px');
+    await expect(panel.locator('.image-policy .dimensions').first()).toHaveCSS('display', 'grid');
     const coverWidth = panel.locator('#image-cover-max-width');
     await expect(coverWidth).toHaveValue('1920');
     const save = panel.getByRole('button', { name: /Enregistrer les paramètres d’images|Save image settings/ });

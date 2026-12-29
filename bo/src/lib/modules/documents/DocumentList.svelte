@@ -47,8 +47,8 @@
 {/if}
 
 <style>
-  ul {list-style:none;padding:0;display:grid;gap:.75rem;}
-  li {display:flex;align-items:center;flex-wrap:wrap;gap:.75rem;border:1px solid var(--bo-border,color-mix(in srgb,currentColor 24%,transparent));border-radius:10px;padding:.75rem;overflow-wrap:anywhere;}
-  .document-action {font:inherit;font-weight:600;cursor:pointer;border:1px solid var(--bo-border,color-mix(in srgb,currentColor 24%,transparent));border-radius:8px;background:var(--bo-surface,transparent);color:var(--bo-text,currentColor);padding:.5rem .75rem;}
-  .document-action:focus-visible {outline:2px solid currentColor;outline-offset:2px;}
+  ul {list-style:none;padding:0;display:grid;gap:var(--bo-space-3,.75rem);}
+  li {display:flex;align-items:center;flex-wrap:wrap;gap:var(--bo-space-3,.75rem);border:1px solid var(--bo-border,color-mix(in srgb,currentColor 24%,transparent));border-radius:var(--bo-radius-surface,10px);padding:var(--bo-space-3,.75rem);overflow-wrap:anywhere;}
+  .document-action {font:inherit;font-weight:var(--bo-font-weight-medium,600);cursor:pointer;border:1px solid var(--bo-border,color-mix(in srgb,currentColor 24%,transparent));border-radius:var(--bo-radius-control,8px);background:var(--bo-surface,transparent);color:var(--bo-text,currentColor);padding:var(--bo-space-2,.5rem) var(--bo-space-3,.75rem);}
+  .document-action:focus-visible {outline:var(--bo-focus-width,2px) solid var(--bo-focus,currentColor);outline-offset:var(--bo-focus-offset,2px);}
 </style>

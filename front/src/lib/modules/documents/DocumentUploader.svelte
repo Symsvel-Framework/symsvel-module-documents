@@ -63,11 +63,11 @@
 
 <style>
   .document-upload { margin-top: 0; min-width: 0; }
-  label { display: grid; gap: 8px; min-width: 0; }
-  input[type='file'] { margin: 0; padding: 8px; min-width: 0; }
-  input::file-selector-button { font: inherit; font-weight: 650; color: var(--bo-text,#1e293b); background: var(--bo-surface-muted,#f3f5f8); border: 1px solid var(--bo-border,#ccd4df); border-radius: 8px; padding: 8px 12px; margin-inline-end: 10px; cursor: pointer; }
-  input:disabled::file-selector-button { opacity: .55; cursor: not-allowed; }
-  button { justify-self: start; margin-top: 0; border-radius: 9px; font: inherit; }
-  button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+  label { display: grid; gap:var(--bo-space-2,8px); min-width: 0; }
+  input[type='file'] { margin: 0; padding:var(--bo-space-2,8px); min-width: 0; }
+  input::file-selector-button { font: inherit; font-weight:var(--bo-font-weight-action,650); color: var(--bo-text,#1e293b); background: var(--bo-surface-muted,#f3f5f8); border: 1px solid var(--bo-border,#ccd4df); border-radius:var(--bo-radius-control,8px); padding:var(--bo-space-2,8px) var(--bo-space-3,12px); margin-inline-end:var(--bo-space-2-5,10px); cursor: pointer; }
+  input:disabled::file-selector-button { opacity:var(--bo-disabled-opacity,.55); cursor: not-allowed; }
+  button { justify-self: start; margin-top: 0; border-radius:var(--bo-radius-control,9px); font: inherit; }
+  button:focus-visible { outline:var(--bo-focus-width,2px) solid var(--bo-focus,currentColor); outline-offset:var(--bo-focus-offset,3px); }
   p { margin: 0; }
 </style>
