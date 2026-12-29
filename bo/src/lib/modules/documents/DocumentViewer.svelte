@@ -137,16 +137,16 @@
 </section>
 
 <style>
-  .thumbnail { aspect-ratio: 4 / 3; display:grid; place-items:center; min-width:0; overflow:hidden; border-radius:8px; background:var(--bo-surface-muted, color-mix(in srgb,currentColor 7%,transparent)); }
+  .thumbnail { aspect-ratio: 4 / 3; display:grid; place-items:center; min-width:0; overflow:hidden; border-radius:var(--bo-radius-surface); background:var(--bo-surface-muted); }
   .thumbnail img { width:100%; height:100%; max-height:100%; object-fit:contain; }
   .image-preview {display:block;width:100%;min-width:0;padding:0;border:0;background:transparent;cursor:zoom-in;color:inherit;}
-  .image-preview:focus-visible {outline:2px solid currentColor;outline-offset:-2px;}
+  .image-preview:focus-visible {outline:var(--bo-focus-width) solid var(--bo-focus);outline-offset:calc(-1 * var(--bo-focus-offset));}
   .image-preview img {display:block;margin:auto;}
   .thumbnail .image-preview {height:100%;overflow:hidden;}
-  .thumbnail p { font-size:.85em; padding:.5rem; text-align:center; }
+  .thumbnail p { font-size:.85em; padding:var(--bo-space-2); text-align:center; }
   .document-download { margin-top: 0; }
-  .document-download button { justify-self: start; border-radius: 9px; font: inherit; }
-  .document-download button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+  .document-download button { justify-self: start; font: inherit; }
+  .document-download button:focus-visible { outline: var(--bo-focus-width) solid var(--bo-focus); outline-offset: var(--bo-focus-offset); }
   img { max-width: 100%; max-height: 70vh; object-fit: contain; }
   iframe { width: 100%; min-height: 24rem; border: 0; }
 </style>

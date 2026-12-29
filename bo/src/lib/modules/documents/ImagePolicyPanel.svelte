@@ -99,38 +99,38 @@
   });
 </script>
 
-<div class="image-policy">
+<div class="image-policy bo-stack bo-u-gap-3">
   {#if !embedded}<h2>{t('policyTitle')}</h2>{/if}
   <p>{t('policyIntro')}</p>
   <Alert kind="info">{t('policyPending')}</Alert>
   {#if error}<Alert kind="error">{t(error)}</Alert>{/if}
   {#if message}<Alert kind="success">{t(message)}</Alert>{/if}
   {#if loading}<p role="status">{t('policyLoading')}</p>{/if}
-  <form onsubmit={save}>
+  <form class="bo-stack bo-u-gap-4" onsubmit={save}>
     {#if revision}
-      <fieldset disabled={loading || saving || conflict}>
+      <fieldset class="bo-panel bo-u-p-3" disabled={loading || saving || conflict}>
         <legend>{t('policyLimits')}</legend>
-        <div class="dimensions">
+        <div class="dimensions bo-grid bo-u-gap-3">
           <label class="bo-field" for="image-max-width"><span>{t('policyMaxWidth')}</span><input id="image-max-width" type="number" min="1" max="32768" step="1" required bind:value={draft.maxWidth} /></label>
           <label class="bo-field" for="image-max-height"><span>{t('policyMaxHeight')}</span><input id="image-max-height" type="number" min="1" max="32768" step="1" required bind:value={draft.maxHeight} /></label>
           <label class="bo-field" for="image-max-mib"><span>{t('policyMaxWeight')}</span><input id="image-max-mib" type="number" min={1 / 1048576} max="256" step="any" required bind:value={draft.maxMiB} /></label>
         </div>
       </fieldset>
-      <fieldset disabled={loading || saving || conflict}>
+      <fieldset class="bo-panel bo-u-p-3" disabled={loading || saving || conflict}>
         <legend>{t('policyCoverImage')}</legend>
-        <div class="dimensions">
+        <div class="dimensions bo-grid bo-u-gap-3">
           <label class="bo-field" for="image-cover-max-width"><span>{t('policyMaxWidth')}</span><input id="image-cover-max-width" type="number" min="1" max="32768" step="1" required bind:value={draft.coverMaxWidth} /></label>
         </div>
         <p>{t('policyCoverNote')}</p>
       </fieldset>
-      <fieldset disabled={loading || saving || conflict}>
+      <fieldset class="bo-panel bo-u-p-3" disabled={loading || saving || conflict}>
         <legend>{t('policyVariants')}</legend>
-        <div class="presets">
+        <div class="presets bo-grid bo-u-gap-3">
           {#each presetNames as name (name)}
-            <fieldset class="preset" data-image-preset={name}>
+            <fieldset class="preset bo-panel bo-stack bo-u-p-3" data-image-preset={name}>
               <legend>{t(presetLabels[name])}</legend>
-              <label class="active"><input type="checkbox" bind:checked={draft.presets[name].active} /> {t('policyActive')}</label>
-              <div class="dimensions">
+              <label class="active bo-cluster bo-u-gap-2"><input type="checkbox" bind:checked={draft.presets[name].active} /> {t('policyActive')}</label>
+              <div class="dimensions bo-grid bo-u-gap-3">
                 <label class="bo-field" for={'image-' + name + '-width'}><span>{t('policyWidth')}</span><input id={'image-' + name + '-width'} type="number" min="1" max="32768" step="1" required bind:value={draft.presets[name].width} /></label>
                 <label class="bo-field" for={'image-' + name + '-height'}><span>{t('policyHeight')}</span><input id={'image-' + name + '-height'} type="number" min="1" max="32768" step="1" required bind:value={draft.presets[name].height} /></label>
               </div>
@@ -140,7 +140,7 @@
         <p>{t('policyNote')}</p>
       </fieldset>
     {/if}
-    <div class="actions">
+    <div class="actions bo-cluster bo-u-gap-2">
       <Button variant="secondary" onclick={load} disabled={loading || saving}>{t('policyReload')}</Button>
       <Button type="submit" disabled={!revision || !input || !dirty || conflict || loading || saving} loading={saving}>{t('policySave')}</Button>
     </div>
@@ -148,15 +148,11 @@
 </div>
 
 <style>
-  .image-policy { display: grid; gap: 12px; }
   p { margin: 0; color: var(--bo-muted); }
-  form { display: grid; gap: 16px; }
-  fieldset { min-width: 0; border: 1px solid var(--bo-border); border-radius: 9px; padding: 12px; margin: 0; }
-  legend { font-weight: 600; padding: 0 6px; }
-  .dimensions, .presets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 12px; }
-  .presets { grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); }
-  .preset { display: grid; gap: 10px; }
-  .active, .actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-  fieldset > p { margin-top: 12px; }
+  fieldset { min-width: 0; margin: 0; }
+  legend { font-weight: var(--bo-font-weight-medium); padding: 0 var(--bo-space-1-5); }
+  .dimensions { --bo-grid-min: 150px; }
+  .presets { --bo-grid-min: 230px; }
+  fieldset > p { margin-top: var(--bo-space-3); }
   .actions { justify-content: flex-end; }
 </style>
