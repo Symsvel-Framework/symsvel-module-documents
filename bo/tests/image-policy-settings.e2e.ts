@@ -51,7 +51,11 @@ for (const mode of ['save', 'conflict', 'denied'] as const) {
     await panel.locator('summary').click();
     const weight = panel.locator('#image-max-mib');
     await expect(weight).toHaveValue('10');
-    await expect(panel.locator('.image-policy fieldset.bo-panel').first()).toHaveCSS('border-radius', '6px');
+    await expect(weight).toHaveClass(/\bbo-control\b/);
+    await expect(weight).toHaveCSS('min-height', '44px');
+    await expect(weight).toHaveCSS('border-radius', '4px');
+    await expect(panel.locator('.image-policy fieldset.bo-panel.bo-fieldset').first()).toHaveCSS('border-radius', '6px');
+    await expect(panel.locator('[data-image-preset="list"] input[type=checkbox]')).not.toHaveClass(/\bbo-control\b/);
     await expect(panel.locator('.image-policy .dimensions').first()).toHaveCSS('display', 'grid');
     const coverWidth = panel.locator('#image-cover-max-width');
     await expect(coverWidth).toHaveValue('1920');
