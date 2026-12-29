@@ -30,9 +30,9 @@
 {#if documents.length === 0}
   <p>{t('empty')}</p>
 {:else}
-  <ul class="document-cards bo-grid bo-u-gap-3" aria-label={t('documents')}>
+  <ul class="document-cards" aria-label={t('documents')}>
     {#each documents as document (document.id)}
-      <li class="bo-panel bo-u-p-3" class:selected={selectedId === document.id}>
+      <li class:selected={selectedId === document.id}>
         {#if loadPrivatePreview && previewKind(document.mimeType)==='image'}
           <DocumentViewer {document} {language} {loadPrivatePreview} {maxPreviewBytes} {onPreview} thumbnail/>
         {:else}
@@ -48,8 +48,11 @@
 {/if}
 
 <style>
-  .document-cards {list-style:none;padding:0;margin:0;--bo-grid-min:10rem;grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--bo-grid-min)),1fr));}
-  li {display:grid;align-content:start;gap:var(--bo-space-2);min-width:0;}
-  li.selected {border-color:var(--bo-primary);}
+  .document-cards {list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,10rem),1fr));gap:var(--bo-space-3,.75rem);}
+  li {display:grid;align-content:start;gap:var(--bo-space-2,.5rem);min-width:0;border:1px solid var(--bo-border,color-mix(in srgb,currentColor 24%,transparent));border-radius:var(--bo-radius-surface,10px);padding:var(--bo-space-3,.65rem);background:var(--bo-surface,transparent);}
+  li.selected {border-color:var(--bo-primary,currentColor);}
   span {overflow-wrap:anywhere;min-width:0;}
+  .document-action {font:inherit;font-weight:var(--bo-font-weight-medium,600);cursor:pointer;border:1px solid var(--bo-border,color-mix(in srgb,currentColor 24%,transparent));border-radius:var(--bo-radius-control,8px);background:var(--bo-surface,transparent);color:var(--bo-text,currentColor);padding:var(--bo-space-2,.5rem) var(--bo-space-3,.75rem);}
+  .document-action:disabled {cursor:not-allowed;opacity:.65;}
+  .document-action:focus-visible {outline:var(--bo-focus-width,2px) solid var(--bo-focus,currentColor);outline-offset:var(--bo-focus-offset,2px);}
 </style>

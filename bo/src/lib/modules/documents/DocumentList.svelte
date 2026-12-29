@@ -29,9 +29,9 @@
 {#if documents.length === 0}
   <p>{t('empty')}</p>
 {:else}
-  <ul class="bo-stack bo-u-gap-3" aria-label={t('documents')}>
+  <ul aria-label={t('documents')}>
     {#each documents as document (document.id)}
-      <li class="bo-panel bo-cluster bo-u-p-3">
+      <li>
         <span>{document.originalName}</span>
         <span>{t(document.visibility)}</span>
         <span>{t('size')}: {numberFormat.format(document.size)}</span>
@@ -47,6 +47,8 @@
 {/if}
 
 <style>
-  ul {list-style:none;padding:0;}
-  li {overflow-wrap:anywhere;}
+  ul {list-style:none;padding:0;display:grid;gap:var(--bo-space-3,.75rem);}
+  li {display:flex;align-items:center;flex-wrap:wrap;gap:var(--bo-space-3,.75rem);border:1px solid var(--bo-border,color-mix(in srgb,currentColor 24%,transparent));border-radius:var(--bo-radius-surface,10px);padding:var(--bo-space-3,.75rem);overflow-wrap:anywhere;}
+  .document-action {font:inherit;font-weight:var(--bo-font-weight-medium,600);cursor:pointer;border:1px solid var(--bo-border,color-mix(in srgb,currentColor 24%,transparent));border-radius:var(--bo-radius-control,8px);background:var(--bo-surface,transparent);color:var(--bo-text,currentColor);padding:var(--bo-space-2,.5rem) var(--bo-space-3,.75rem);}
+  .document-action:focus-visible {outline:var(--bo-focus-width,2px) solid var(--bo-focus,currentColor);outline-offset:var(--bo-focus-offset,2px);}
 </style>
