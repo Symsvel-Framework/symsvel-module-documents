@@ -9,3 +9,9 @@ EN: native SymSvel document module under qualification, intended for the distrib
 - [Utilisateurs / Users](docs/user/index.md)
 
 Licence / License: [MIT](LICENSE).
+
+## Stable compatibility / Compatibilité stable
+
+EN: v1.1.0 requires the following stable SymSvel packages: `module-settings ^1.1`. Development installations keep the dedicated dev channel.
+
+FR : v1.1.0 requiert les paquets SymSvel stables suivants : `module-settings ^1.1`. Les installations de développement conservent leur canal dev dédié.
